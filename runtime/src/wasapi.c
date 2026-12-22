@@ -6,14 +6,17 @@
  *   endpoint, 48 kHz stereo float) -> IAudioClient(3) -> IAudioRenderClient / IAudioClock /
  *   ISimpleAudioVolume.
  *
- * Shared mode only. The client's buffer is a ring; a pump thread takes one period at a time,
- * hands it to the platform sink (SDL audio stream on Android, android_main.c; none on the host,
- * where the pump just keeps time) and signals the client's event - FMOD's mixer thread waits on
- * it and refills (GetCurrentPadding / GetBuffer / ReleaseBuffer).
+ * Shared mode only. Each client's buffer is a ring. One mixer thread, like the Windows audio engine,
+ * takes one 10 ms period from every started client, sums them (with each client's volume), runs the
+ * sum through a peak limiter, hands it to the platform sink (SDL audio stream on Android,
+ * android_main.c; none on the host, where the mixer just keeps time) and signals each client's event -
+ * the game's audio thread waits on it and refills (GetCurrentPadding / GetBuffer / ReleaseBuffer).
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include <math.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -23,6 +26,8 @@ void w64_sem_release(uint64_t h);
 __attribute__((weak)) int w64_audio_sink_open(int rate, int channels) { (void)rate; (void)channels; return -1; }
 __attribute__((weak)) void w64_audio_sink_write(const float *frames, int n) { (void)frames; (void)n; }
 __attribute__((weak)) int w64_audio_sink_queued(void) { return 0; }
+__attribute__((weak)) int w64_audio_sink_dev_frames(void) { return 0; }
+__attribute__((weak)) int w64_audio_sink_underruns(int *empty) { if (empty) *empty = 0; return 0; }
 
 #define S_OK_ 0u
 #define E_NOINTERFACE_ 0x80004002u
@@ -77,10 +82,10 @@ typedef struct {
     uint64_t event, played;
     uint8_t *stage; size_t stage_n; int staged;     /* GetBuffer across the ring's end */
     pthread_mutex_t mu;
-    pthread_t pump;
     float volume;
 } client_t;
 static client_t *g_client;          /* render client/clock/volume objects point here */
+static void mixer_add(client_t *cl);
 typedef struct { obj_t o; client_t *cl; } sub_t;
 
 static uint64_t mkvtbl(const char **names, w64_fn *fns, int n)
@@ -215,7 +220,6 @@ static int parse_fmt(uint64_t f, uint32_t *ch, uint32_t *bits, uint32_t *isfloat
     *ch = nch; *bits = bps; *isfloat = (uint32_t)fl;
     return 1;
 }
-static void *pump_thread(void *arg);
 static void Initialize_(CPU *c)               /* (this, mode, flags, hnsBuffer, hnsPeriod, fmt, session) */
 {
     client_t *cl = AP(0);
@@ -238,7 +242,7 @@ static void Initialize_(CPU *c)               /* (this, mode, flags, hnsBuffer, 
     g_client = cl;
     w64_log("[wasapi] Initialize: %u ch %u-bit %s, flags %#x, buffer %u frames (asked %lld hns)", ch, bits, fl ? "float" : "pcm",
             AU(2), frames, (long long)hns);
-    pthread_create(&cl->pump, NULL, pump_thread, cl);
+    mixer_add(cl);
     RET(S_OK_);
 }
 static void GetBufferSize_(CPU *c) { client_t *cl = AP(0); if (!cl->inited) RET(AUDCLNT_E_NOT_INITIALIZED); wr32(A(1), cl->buf_frames); RET(S_OK_); }
@@ -261,7 +265,7 @@ static void IsFormatSupported_(CPU *c)        /* (this, mode, fmt, closest**) */
 }
 static void GetMixFormat_(CPU *c) { uint8_t *w = malloc(40); write_mixfmt(w); wr64(A(1), (uint64_t)(uintptr_t)w); RET(S_OK_); }
 static void GetDevicePeriod_(CPU *c) { if (A(1)) wr64(A(1), 100000); if (A(2)) wr64(A(2), 30000); RET(S_OK_); }
-static void Start_(CPU *c) { client_t *cl = AP(0); cl->started = 1; RET(S_OK_); }
+static void Start_(CPU *c) { client_t *cl = AP(0); if (!cl->inited) RET(AUDCLNT_E_NOT_INITIALIZED); cl->started = 1; mixer_add(cl); RET(S_OK_); }
 static void Stop_(CPU *c) { client_t *cl = AP(0); cl->started = 0; RET(S_OK_); }
 static void Reset_(CPU *c)
 {
@@ -346,50 +350,199 @@ static void GetMasterVolume_(CPU *c) { client_t *cl = ((sub_t *)AP(0))->cl; floa
 static void SetMute_(CPU *c) { RET(S_OK_); }
 static void GetMute_(CPU *c) { wr32(A(1), 0); RET(S_OK_); }
 
-/* ---- the pump: one period every 10 ms to the sink, then the client's event ---- */
-static void *pump_thread(void *arg)
+/* ---- the mixer: every 10 ms one period from each started client, summed, limited, to the sink ----
+ *
+ * Clients are mixed, not queued one after another: two streams playing at once must add up, not take
+ * turns in the sink (which chopped both and sounded like crackling). The game's mix can also go well
+ * past full scale (peaks of 3+ seen); the Windows audio engine limits that, and here a stereo-linked
+ * peak limiter does the same: 2 ms lookahead, ceiling about -1 dBFS, ~80 ms release, so loud moments
+ * are turned down smoothly instead of clipping. Below the ceiling the signal passes unchanged.
+ *
+ * A client stays in the mix list until it is stopped and released (refs 0); one thread serves all of
+ * them, so re-created clients no longer leave a thread each behind. */
+#define MIX_MAX 64
+#define LIM_LOOK 96                                 /* 2 ms at 48 kHz */
+#define LIM_CEIL 0.891f                             /* -1 dBFS */
+static client_t *g_mix[MIX_MAX];
+static int g_nmix;
+static pthread_mutex_t g_mix_mu = PTHREAD_MUTEX_INITIALIZER;
+static void *mixer_thread(void *arg);
+static void start_mixer(void)
 {
-    client_t *cl = arg;
+    pthread_t t;
+    if (pthread_create(&t, NULL, mixer_thread, NULL) == 0) pthread_detach(t);
+    else w64_log("[wasapi] could not start the mixer thread");
+}
+
+/* (Initialize, Start) put a client in the mix list; the first one starts the mixer. */
+static void mixer_add(client_t *cl)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_mutex_lock(&g_mix_mu);
+    int i = 0;
+    while (i < g_nmix && g_mix[i] != cl) i++;
+    if (i == g_nmix && g_nmix < MIX_MAX) g_mix[g_nmix++] = cl;
+    else if (i == g_nmix) w64_log("[wasapi] more than %d audio clients; client not mixed", MIX_MAX);
+    pthread_mutex_unlock(&g_mix_mu);
+    pthread_once(&once, start_mixer);
+}
+
+/* Adds up to n frames of [cl] into mix (stereo float); returns frames taken, or -1 if not started. */
+static int take_client(client_t *cl, float *mix, uint32_t n, uint64_t *ev)
+{
+    pthread_mutex_lock(&cl->mu);
+    if (!cl->started || !cl->inited) { pthread_mutex_unlock(&cl->mu); return -1; }
+    uint32_t take = cl->fill < n ? cl->fill : n;
+    float vol = cl->volume;
+    for (uint32_t i = 0; i < take; i++) {
+        const uint8_t *f = cl->ring + (size_t)((cl->rd + i) % cl->buf_frames) * cl->frame_bytes;
+        float l, r;
+        if (cl->fmt_float) { memcpy(&l, f, 4); if (cl->fmt_ch > 1) memcpy(&r, f + 4, 4); else r = l; }
+        else { int16_t a, b; memcpy(&a, f, 2); if (cl->fmt_ch > 1) memcpy(&b, f + 2, 2); else b = a; l = a / 32768.0f; r = b / 32768.0f; }
+        mix[2 * i] += l * vol; mix[2 * i + 1] += r * vol;
+    }
+    cl->rd = (cl->rd + take) % cl->buf_frames;
+    cl->fill -= take;
+    cl->played += n;
+    *ev = cl->event;
+    pthread_mutex_unlock(&cl->mu);
+    return (int)take;
+}
+
+/* Stereo-linked lookahead peak limiter over n frames, in place (state kept across calls). The gain a
+ * sample needs is held for the whole lookahead, so it is already reached when that sample comes out of
+ * the delay line; afterwards the gain recovers slowly (release), which keeps the change inaudible. */
+static float lim_gain = 1.0f, lim_min_gain = 1.0f;
+static void limit(float *buf, uint32_t n)
+{
+    static float delay[2 * LIM_LOOK], target = 1.0f;
+    static uint32_t pos, hold;
+    const float attack = 1.0f / (LIM_LOOK / 3.0f);  /* ~95% of the way within the lookahead */
+    const float release = 1.0f / (0.080f * RATE);
+    for (uint32_t i = 0; i < n; i++) {
+        float l = buf[2 * i], r = buf[2 * i + 1];
+        float pk = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
+        float want = pk > LIM_CEIL ? LIM_CEIL / pk : 1.0f;
+        if (want <= target) { target = want; hold = LIM_LOOK; }
+        else if (hold) hold--;
+        else target = want;
+        if (target < lim_gain) lim_gain += (target - lim_gain) * attack;
+        else lim_gain += (target - lim_gain) * release;
+        if (lim_gain < lim_min_gain) lim_min_gain = lim_gain;
+        float dl = delay[2 * pos], dr = delay[2 * pos + 1];
+        delay[2 * pos] = l; delay[2 * pos + 1] = r;
+        pos = (pos + 1) % LIM_LOOK;
+        dl *= lim_gain; dr *= lim_gain;
+        /* the little the attack curve has not caught yet is clamped */
+        if (dl > 1.0f) dl = 1.0f; else if (dl < -1.0f) dl = -1.0f;
+        if (dr > 1.0f) dr = 1.0f; else if (dr < -1.0f) dr = -1.0f;
+        buf[2 * i] = dl; buf[2 * i + 1] = dr;
+    }
+}
+
+/* One period from every started client, summed into mix. With need_full, only if every started client
+ * has a whole period ready (an extra catch-up period must never insert silence). Returns the number of
+ * clients mixed, or -1 when not ready. Events of the clients mixed are added to evs (no duplicates). */
+static int mix_period(float *mix, uint32_t n, int need_full, uint64_t *evs, int *nev, unsigned *starved)
+{
+    int active = 0;
+    memset(mix, 0, sizeof(float) * CH * n);
+    pthread_mutex_lock(&g_mix_mu);
+    if (need_full) {
+        for (int k = 0; k < g_nmix; k++) {
+            client_t *cl = g_mix[k];
+            pthread_mutex_lock(&cl->mu);
+            int ready = !cl->started || !cl->inited || cl->fill >= n;   /* only the game adds data meanwhile */
+            pthread_mutex_unlock(&cl->mu);
+            if (!ready) { pthread_mutex_unlock(&g_mix_mu); return -1; }
+        }
+    }
+    for (int k = 0; k < g_nmix; k++) {
+        client_t *cl = g_mix[k];
+        uint64_t ev = 0;
+        int took = take_client(cl, mix, n, &ev);
+        if (took < 0) {
+            /* stopped: forget it once the game has released it too */
+            if (__atomic_load_n(&cl->o.refs, __ATOMIC_RELAXED) <= 0) g_mix[k--] = g_mix[--g_nmix];
+            continue;
+        }
+        active++;
+        if ((uint32_t)took < n) (*starved)++;
+        int seen = 0;
+        for (int e = 0; e < *nev; e++) seen |= evs[e] == ev;
+        if (ev && !seen && *nev < MIX_MAX) evs[(*nev)++] = ev;
+    }
+    pthread_mutex_unlock(&g_mix_mu);
+    return active;
+}
+
+/* The mixer keeps the sink's queue at a level instead of adding one period per tick. Android's side
+ * (SDL over AAudio) takes a whole device buffer at a time - 1443 frames, 30 ms, on the Thor - so the
+ * queue must hold more than that plus what can pile up while this thread waits for a CPU, or the device
+ * finds it short and plays silence for the rest: a click. It also lets the mixer catch up (several
+ * periods in one tick) when the audio clock runs slightly faster than the CPU clock, where a fixed
+ * one period per 10 ms slowly drained the queue until it clicked regularly. */
+static void *mixer_thread(void *arg)
+{
+    (void)arg;
+    const uint32_t n = RATE / 100;                  /* 10 ms */
     int have_sink = w64_audio_sink_open(RATE, CH) == 0;
-    w64_log("[wasapi] output %s", have_sink ? "to the platform sink" : "discarded (no sink)");
-    float *out = malloc(sizeof(float) * CH * cl->period_frames);
+    int dev = w64_audio_sink_dev_frames();
+    if (dev <= 0) dev = 1024;
+    const char *qe = getenv("W64_AUDIO_QUEUE");     /* frames to keep queued (debug) */
+    int target = qe && atoi(qe) > 0 ? atoi(qe) : 2 * dev + (int)n;
+    /* audio first: the game's busy threads must not delay this one (THREAD_PRIORITY_AUDIO) */
+    int prio_ok = setpriority(PRIO_PROCESS, 0, -16) == 0;
+    pthread_setname_np(pthread_self(), "w64-mixer");
+    if (have_sink)
+        w64_log("[wasapi] mixer output to the platform sink: device takes %d frames at a time, keeping %d frames (%.0f ms) queued%s",
+                dev, target, target * 1000.0 / RATE, prio_ok ? "" : " (audio priority refused)");
+    else
+        w64_log("[wasapi] mixer output discarded (no sink)");
+    float *mix = malloc(sizeof(float) * CH * n);
+    uint64_t evs[MIX_MAX];
+    float peak = 0;
+    unsigned ticks = 0, starved = 0, maxactive = 0, catchup = 0;
+    int qlow = 1 << 30;
     struct timespec next; clock_gettime(CLOCK_MONOTONIC, &next);
     for (;;) {
         next.tv_nsec += 10000000;
         if (next.tv_nsec >= 1000000000) { next.tv_nsec -= 1000000000; next.tv_sec++; }
-        /* with a sink, keep ~40 ms queued there instead of following the clock blindly */
-        if (have_sink && w64_audio_sink_queued() > (int)(cl->period_frames * 4)) {
-            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-            continue;
+        {   /* back from a long stall (process suspended): start the clock again from now */
+            struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+            if ((now.tv_sec - next.tv_sec) * 1000000000LL + (now.tv_nsec - next.tv_nsec) > 100000000LL) next = now;
         }
-        uint32_t n = cl->period_frames;
-        pthread_mutex_lock(&cl->mu);
-        uint32_t take = cl->started ? (cl->fill < n ? cl->fill : n) : 0;
-        for (uint32_t i = 0; i < n; i++) {
-            float l = 0, r = 0;
-            if (i < take) {
-                const uint8_t *f = cl->ring + (size_t)((cl->rd + i) % cl->buf_frames) * cl->frame_bytes;
-                if (cl->fmt_float) { memcpy(&l, f, 4); if (cl->fmt_ch > 1) memcpy(&r, f + 4, 4); else r = l; }
-                else { int16_t a, b; memcpy(&a, f, 2); if (cl->fmt_ch > 1) memcpy(&b, f + 2, 2); else b = a; l = a / 32768.0f; r = b / 32768.0f; }
-            }
-            out[2 * i] = l * cl->volume; out[2 * i + 1] = r * cl->volume;
+        int q = have_sink ? w64_audio_sink_queued() : 0;
+        int nev = 0, periods = 0;
+        unsigned active = 0;
+        /* without a sink: one period per tick, just keeping time for the game */
+        while (q < target && periods < (have_sink ? 6 : 1)) {
+            int a = mix_period(mix, n, periods > 0, evs, &nev, &starved);
+            if (a <= 0) break;                      /* nothing playing, or no whole period ready */
+            active = (unsigned)a > active ? (unsigned)a : active;
+            for (uint32_t i = 0; i < 2 * n; i++) { float v = fabsf(mix[i]); if (v > peak) peak = v; }
+            limit(mix, n);
+            if (have_sink) w64_audio_sink_write(mix, (int)n);
+            q += (int)n;
+            periods++;
         }
-        cl->rd = (cl->rd + take) % cl->buf_frames;
-        cl->fill -= take;
-        if (cl->started) cl->played += n;
-        uint64_t ev = cl->event;
-        pthread_mutex_unlock(&cl->mu);
-        if (have_sink && cl->started) w64_audio_sink_write(out, (int)n);
-        if (ev && cl->started) w64_sem_release(ev);
-        /* level meter for the log: peak and underruns over ~10 s (is FMOD producing sound?) */
-        {
-            static float peak; static unsigned blocks, starved;
-            for (uint32_t i = 0; i < 2 * n; i++) { float a = out[i] < 0 ? -out[i] : out[i]; if (a > peak) peak = a; }
-            if (cl->started && take < n) starved++;
-            if (++blocks >= 1000) {
-                w64_log("[wasapi] last 10 s: peak %.3f, %u of %u blocks short, volume %.2f", peak, starved, blocks, cl->volume);
-                peak = 0; blocks = starved = 0;
-            }
+        for (int k = 0; k < nev; k++) w64_sem_release(evs[k]);
+        if (active) {
+            int before = q - periods * (int)n;
+            if (before < qlow) qlow = before;
+            if (periods > 1) catchup += (unsigned)periods - 1;
+        }
+        if (active > maxactive) maxactive = active;
+        /* every ~10 s: mix peak before the limiter, the limiter's deepest gain reduction, clients mixed at
+         * once, periods a client had too little data for, and on the sink side the lowest queue seen and
+         * the times the device found it short (each one is an audible gap) */
+        if (++ticks >= 1000) {
+            int empty = 0, gaps = w64_audio_sink_underruns(&empty);
+            w64_log("[wasapi] last 10 s: mix peak %.3f, limiter min gain %.2f (%.1f dB), up to %u clients, %u client periods short, "
+                    "sink queue low %.0f ms, %d sink gaps (+%d empty), %u catch-up periods",
+                    peak, lim_min_gain, 20.0f * log10f(lim_min_gain > 1e-6f ? lim_min_gain : 1e-6f), maxactive, starved,
+                    qlow == 1 << 30 ? 0.0 : qlow * 1000.0 / RATE, gaps, empty, catchup);
+            peak = 0; ticks = starved = maxactive = catchup = 0; lim_min_gain = 1.0f; qlow = 1 << 30;
         }
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
     }

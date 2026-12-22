@@ -102,6 +102,21 @@ static bool SDLCALL app_lifecycle_watch(void *userdata, SDL_Event *e)
 
 /* ---- audio: XAudio2.9 / WASAPI -> single smooth SDL3 stereo float stream ---- */
 static int g_dev_frames = 1024;
+static atomic_int g_sink_gaps, g_sink_empty;
+/* SDL asks for data: additional > 0 means the queue could not cover the device's request and SDL pads
+ * the rest with silence - partly short is a gap in the sound, wholly empty is silence or a stall */
+static void SDLCALL sink_get_cb(void *ud, SDL_AudioStream *st, int additional, int total)
+{
+    (void)ud; (void)st;
+    if (additional <= 0) return;
+    if (additional < total) atomic_fetch_add(&g_sink_gaps, 1);
+    else atomic_fetch_add(&g_sink_empty, 1);
+}
+int w64_audio_sink_underruns(int *empty)
+{
+    if (empty) *empty = atomic_exchange(&g_sink_empty, 0);
+    return atomic_exchange(&g_sink_gaps, 0);
+}
 int w64_audio_sink_open(int rate, int channels)
 {
     pthread_mutex_lock(&g_audio_mu);
@@ -121,6 +136,7 @@ int w64_audio_sink_open(int rate, int channels)
         return -1;
     }
     g_ach = channels;
+    SDL_SetAudioStreamGetCallback(g_astream, sink_get_cb, NULL);
     SDL_AudioSpec dev_spec = { 0 };
     int dev_frames = 0;
     SDL_AudioDeviceID dev_id = SDL_GetAudioStreamDevice(g_astream);

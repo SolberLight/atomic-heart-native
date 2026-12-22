@@ -8,7 +8,7 @@ built on [The Cabin Factory for Android](https://github.com/zwaetschge/the-cabin
 a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK Native over Vulkan, and an
 SDL3 launcher.
 
-> **Status (v0.0.2): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
+> **Status (v0.0.4): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
 > Android 13) with the in-game Low preset and the Balemuni Apex v2 (Turnip) driver. The main menu, the Steam Cloud
 > save, the opening areas, audio, controller input and rumble all work.
 >
@@ -113,6 +113,7 @@ at most):
 | `W64_FILES=1` | Logs every file lookup to `files/user/files.log`. |
 | `W64_FPS_CAP=40` | Frame cap at present time (the launcher's Frame cap sets this). |
 | `W64_RUMBLE=150` | Rumble strength in percent (the launcher's setting sets this). |
+| `W64_AUDIO_QUEUE=3366` | Audio frames kept queued for Android (default: two device buffers plus 10 ms, 70 ms on the Thor). |
 | `SN_VK_DRIVER=0` | Uses the system Vulkan driver even when a custom one is selected. |
 | `SN_CVARS=r.X=1,r.Y=0` | Extra `[SystemSettings]` lines for `Engine.ini`. |
 

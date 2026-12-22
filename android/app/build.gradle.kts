@@ -9,8 +9,8 @@ android {
         applicationId = "dev.ahport.atomicheart"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.0.3"
+        versionCode = 4
+        versionName = "0.0.4"
         ndk { abiFilters += "arm64-v8a" }
         // Profiling from adb (simpleperf) only in development builds: AHPORT_PROFILEABLE=1.
         manifestPlaceholders["profileable"] = (System.getenv("AHPORT_PROFILEABLE") == "1").toString()
