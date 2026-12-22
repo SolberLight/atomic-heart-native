@@ -8,7 +8,7 @@ built on [The Cabin Factory for Android](https://github.com/zwaetschge/the-cabin
 a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK Native over Vulkan, and an
 SDL3 launcher.
 
-> **Status (v0.0.4): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
+> **Status (v0.0.5): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
 > Android 13) with the in-game Low preset and the Balemuni Apex v2 (Turnip) driver. The main menu, the Steam Cloud
 > save, the opening areas, audio, controller input and rumble all work.
 >

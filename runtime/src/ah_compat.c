@@ -43,6 +43,15 @@ static void once(const char *what)
     w64_log("[ah] %s -> %s", nm, what);
 }
 static void ret0_(CPU *c)        { once("0"); RET(0); }
+/* CreateRoundRectRgn(l, t, r, b, w, h): the bounding rectangle, in the layout CreateRectRgn/PtInRegion use
+ * (ue5_compat.c), so a hit test against it does not always miss. The corners are not cut. */
+static void CreateRoundRectRgn_(CPU *c)
+{
+    int32_t *r = malloc(16);
+    if (!r) RET(0);
+    r[0] = AI(0); r[1] = AI(1); r[2] = AI(2); r[3] = AI(3);
+    RET((uint64_t)(uintptr_t)r);
+}
 static void retv_(CPU *c)        { once("void"); RETV(); }
 static void ret1_(CPU *c)        { once("1"); RET(1); }
 static void ret_m1_(CPU *c)      { once("-1"); RET((uint64_t)-1); }
@@ -527,7 +536,7 @@ static const w64_export_t ah_exports[] = {
     { "USER32.dll", "CreateIconIndirect", ret0_ },
     { "GDI32.dll", "CreateBitmap", ret0_ },
     { "GDI32.dll", "CreateDIBSection", ret0_ },
-    { "GDI32.dll", "CreateRoundRectRgn", ret0_ },
+    { "GDI32.dll", "CreateRoundRectRgn", CreateRoundRectRgn_ },
     { "GDI32.dll", "SetTextAlign", ret0_ },
     { "IMM32.dll", "ImmGetDescriptionW", ret0_ },
     { "IMM32.dll", "ImmGetIMEFileNameW", ret0_ },

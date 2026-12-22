@@ -1249,8 +1249,16 @@ static void gdi_PtInRegion_(CPU *c)
 {
     int32_t *r = (int32_t *)AP(0);
     int32_t x = AI(1), y = AI(2);
-    if (!r) RET(0);
-    RET(x >= r[0] && x < r[2] && y >= r[1] && y < r[3] ? 1 : 0);
+    int in = r && x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+    static int log = -1; static unsigned n; static int last = -1;
+    if (log < 0) log = getenv("W64_INPUT_LOG") != NULL;
+    if (log) {
+        unsigned k = __atomic_fetch_add(&n, 1, __ATOMIC_RELAXED);
+        if (k < 40 || k % 200 == 0 || in != last)
+            w64_log("[u32-ptr] PtInRegion(%d,%d,%d,%d | %d,%d) -> %d #%u", r ? r[0] : 0, r ? r[1] : 0, r ? r[2] : 0, r ? r[3] : 0, x, y, in, k);
+        last = in;
+    }
+    RET(in ? 1 : 0);
 }
 
 static const w64_export_t ue5_compat_exports[] = {

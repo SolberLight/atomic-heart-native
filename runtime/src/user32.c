@@ -117,7 +117,7 @@ static void CreateWindowExW_(CPU *c)
     wn->x = x; wn->y = y; wn->w = w; wn->h = h;
     pthread_mutex_unlock(&g_wmu2);
     char *cn = A(1) >= 0x10000 ? w16_to_utf8(AW(1), -1) : strdup("#atom");
-    w64_log("[user32] CreateWindowExW %s %dx%d style %#x -> %#llx", cn, w, h, style, (unsigned long long)wn->hwnd);
+    w64_log("[user32] CreateWindowExW %s %dx%d at %d,%d style %#x -> %#llx", cn, w, h, x, y, style, (unsigned long long)wn->hwnd);
     free(cn);
     /* CREATESTRUCTW: lpCreateParams 0, hInstance 8, hMenu 16, hwndParent 24, cy 32, cx 36, y 40, x 44,
      * style 48, lpszName 56, lpszClass 64, dwExStyle 72 */
@@ -267,8 +267,15 @@ static void SetFocus_(CPU *c) { uint64_t old = g_focus; if (wnd(A(0))) g_focus =
 static void GetActiveWindow_(CPU *c) { RET(g_focus ? g_focus : w64_user32_main_window()); }
 static void GetForegroundWindow_(CPU *c) { RET(g_focus ? g_focus : w64_user32_main_window()); }
 static void SetForegroundWindow_(CPU *c) { RET(1); }
-static void SetCapture_(CPU *c) { uint64_t o = g_capture; g_capture = A(0); RET(o); }
-static void ReleaseCapture_(CPU *c) { g_capture = 0; RET(1); }
+static int input_log(void);
+static void SetCapture_(CPU *c)
+{
+    uint64_t o = g_capture; g_capture = A(0);
+    if (input_log()) w64_log("[u32-ptr] SetCapture(%#llx) (was %#llx)", (unsigned long long)A(0), (unsigned long long)o);
+    RET(o);
+}
+static void ReleaseCapture_(CPU *c) { if (input_log()) w64_log("[u32-ptr] ReleaseCapture (was %#llx)", (unsigned long long)g_capture); g_capture = 0; RET(1); }
+static void GetCapture_(CPU *c) { RET(g_capture); }       /* the window SetCapture named, as on Windows */
 static void EnumWindows_(CPU *c)
 {
     uint64_t proc = A(0), lp = A(1);
@@ -666,7 +673,100 @@ void w64_user32_mouse_pos(int x, int y) { g_mx = x; g_my = y; }
 static void GetKeyState_(CPU *c) { int vk = AI(0) & 0xFF; RET((uint16_t)(g_keys[vk] ? 0xFF80 : 0)); }
 static void GetAsyncKeyState_(CPU *c) { int vk = AI(0) & 0xFF; RET((uint16_t)(g_keys[vk] ? 0x8000 : 0)); }
 static void GetCursorPos_(CPU *c) { int32_t *p = AP(0); p[0] = g_mx; p[1] = g_my; RET(1); }
-static void SetCursorPos_(CPU *c) { g_mx = AI(0); g_my = AI(1); RET(1); }
+static int ptr_log_ok(unsigned *n)          /* W64_INPUT_LOG: first 40 calls, then every 200th */
+{
+    if (!input_log()) return 0;
+    unsigned k = __atomic_fetch_add(n, 1, __ATOMIC_RELAXED);
+    return k < 40 || k % 200 == 0;
+}
+/* lParam of a mouse message: the pointer in the focus window's client area */
+static uint64_t mouse_lparam(void)
+{
+    wnd_t *w = wnd(g_focus ? g_focus : w64_user32_main_window());
+    int x = g_mx - (w ? w->x : 0), y = g_my - (w ? w->y : 0);
+    return (uint64_t)(uint16_t)x | ((uint64_t)(uint16_t)y << 16);
+}
+static uint64_t mouse_mk(void) { return (g_keys[1] ? 1u : 0u) | (g_keys[2] ? 2u : 0u) | (g_keys[4] ? 0x10u : 0u); }
+/* SetCursorPos: as on Windows, a move also sends the window WM_MOUSEMOVE. The game moves its menu pointer
+ * this way (left stick), and Unreal updates which widget is under the pointer from that message. */
+static void SetCursorPos_(CPU *c)
+{
+    static unsigned n;
+    int moved = g_mx != AI(0) || g_my != AI(1);
+    g_mx = AI(0); g_my = AI(1);
+    if (moved) w64_user32_post_input(0x0200, mouse_mk(), mouse_lparam());
+    if (ptr_log_ok(&n)) w64_log("[u32-ptr] SetCursorPos(%d,%d)%s #%u", g_mx, g_my, moved ? " +WM_MOUSEMOVE" : "", n);
+    RET(1);
+}
+/* SendInput(n, INPUT*, cb): mouse and keyboard events as if from the devices - the game fakes a mouse
+ * click with it when A is pressed on its menu pointer. INPUT is 40 bytes: type at 0, then MOUSEINPUT
+ * {dx 8, dy 12, mouseData 16, dwFlags 20} or KEYBDINPUT {wVk 8, wScan 10, dwFlags 12}. */
+void w64_user32_raw_mouse(int dx, int dy, uint16_t buttons, int16_t wheel);
+void w64_user32_raw_key(int vk, int down);
+static void SendInput_(CPU *c)
+{
+    static const struct { uint32_t flag, msg; uint16_t raw; int vk, down; } btn[] = {
+        { 0x0002, 0x0201, 0x0001, 1, 1 }, { 0x0004, 0x0202, 0x0002, 1, 0 },     /* left down / up */
+        { 0x0008, 0x0204, 0x0004, 2, 1 }, { 0x0010, 0x0205, 0x0008, 2, 0 },     /* right */
+        { 0x0020, 0x0207, 0x0010, 4, 1 }, { 0x0040, 0x0208, 0x0020, 4, 0 },     /* middle */
+    };
+    uint32_t n = AU(0);
+    uint64_t p = A(1);
+    int cb = AI(2);
+    if (!p || cb < 32) RET(0);
+    screen_init();
+    for (uint32_t i = 0; i < n; i++, p += (uint64_t)cb) {
+        uint32_t type = rd32(p);
+        if (type == 0) {
+            int32_t dx = (int32_t)rd32(p + 8), dy = (int32_t)rd32(p + 12);
+            uint32_t data = rd32(p + 16), fl = rd32(p + 20);
+            if (input_log()) w64_log("[u32-ptr] SendInput mouse dx %d dy %d data %#x flags %#x at %d,%d", dx, dy, data, fl, g_mx, g_my);
+            if (fl & 0x0001) {                                  /* MOUSEEVENTF_MOVE (ABSOLUTE 0x8000: 0..65535) */
+                int nx = fl & 0x8000 ? (int)((int64_t)dx * g_sw / 65536) : g_mx + dx;
+                int ny = fl & 0x8000 ? (int)((int64_t)dy * g_sh / 65536) : g_my + dy;
+                w64_user32_raw_mouse(nx - g_mx, ny - g_my, 0, 0);
+                g_mx = nx; g_my = ny;
+                w64_user32_post_input(0x0200, mouse_mk(), mouse_lparam());
+            }
+            for (unsigned b = 0; b < sizeof btn / sizeof btn[0]; b++) {
+                if (!(fl & btn[b].flag)) continue;
+                w64_user32_key_state(btn[b].vk, btn[b].down);
+                w64_user32_raw_mouse(0, 0, btn[b].raw, 0);
+                w64_user32_post_input(btn[b].msg, mouse_mk(), mouse_lparam());
+            }
+            if (fl & 0x0800) {                                  /* MOUSEEVENTF_WHEEL: screen coordinates */
+                int16_t wh = (int16_t)data;
+                w64_user32_raw_mouse(0, 0, 0, wh);
+                w64_user32_post_input(0x020A, mouse_mk() | ((uint64_t)(uint16_t)wh << 16),
+                                      (uint64_t)(uint16_t)g_mx | ((uint64_t)(uint16_t)g_my << 16));
+            }
+        } else if (type == 1) {
+            uint16_t vk = rd16(p + 8), sc = rd16(p + 10);
+            uint32_t fl = rd32(p + 12);
+            if (input_log()) w64_log("[u32-ptr] SendInput key vk %#x scan %#x flags %#x", vk, sc, fl);
+            if (fl & 0x0004) continue;                          /* KEYEVENTF_UNICODE: text, not a key */
+            int down = !(fl & 0x0002);                          /* KEYEVENTF_KEYUP */
+            w64_user32_key_state(vk, down);
+            w64_user32_raw_key(vk, down);
+            w64_user32_post_input(down ? 0x0100 : 0x0101, vk, 1u | ((uint64_t)sc << 16) | (down ? 0 : 0xC0000000ull));
+        }
+    }
+    RET(n);
+}
+/* WindowFromPoint(POINT by value): the game's window when the point is inside it, else the desktop -
+ * Unreal asks it first to find the window under the pointer. */
+static void WindowFromPoint_(CPU *c)
+{
+    static unsigned n;
+    int x = (int32_t)(uint32_t)A(0), y = (int32_t)(uint32_t)(A(0) >> 32);
+    uint64_t h = 0x10000ull;
+    for (int i = 0; i < 64; i++) {
+        wnd_t *w = &g_wnd[i];
+        if (w->used && w->visible && !w->parent && x >= w->x && x < w->x + w->w && y >= w->y && y < w->y + w->h) { h = w->hwnd; break; }
+    }
+    if (ptr_log_ok(&n)) w64_log("[u32-ptr] WindowFromPoint(%d,%d) -> %#llx #%u", x, y, (unsigned long long)h, n);
+    RET(h);
+}
 /* Cursor state as the game sets it (ShowCursor count, SetCursor(NULL), ClipCursor): the Android
  * front end hides the on-screen pad while the game shows a mouse cursor (menus, dialogue) and
  * shows it while the cursor is hidden or locked (walking around). */
@@ -678,9 +778,36 @@ static void cursor_changed(void)
     if (v != last) { last = v; w64_log("[user32] cursor %s (show %d, null %d, clip %d)", v ? "shown" : "hidden", g_show_count, g_cursor_null, g_clipped); }
 }
 int w64_user32_cursor_shown(void) { return g_show_count >= 0 && !g_cursor_null && !g_clipped; }
-static void ClipCursor_(CPU *c) { g_clipped = A(0) != 0; cursor_changed(); RET(1); }
-static void SetCursor_(CPU *c) { static uint64_t prev; uint64_t p = prev; prev = A(0); g_cursor_null = A(0) == 0; cursor_changed(); RET(p); }
-static void ShowCursor_(CPU *c) { g_show_count += AI(0) ? 1 : -1; cursor_changed(); RET((uint32_t)g_show_count); }
+static uint64_t g_cursor_handle = 0x10001ull;
+static void ClipCursor_(CPU *c)
+{
+    g_clipped = A(0) != 0;
+    if (input_log()) {
+        if (A(0)) { int32_t *r = AP(0); w64_log("[u32-ptr] ClipCursor(%d,%d,%d,%d)", r[0], r[1], r[2], r[3]); }
+        else w64_log("[u32-ptr] ClipCursor(NULL)");
+    }
+    cursor_changed(); RET(1);
+}
+static void SetCursor_(CPU *c) { uint64_t p = g_cursor_handle; g_cursor_handle = A(0); g_cursor_null = A(0) == 0; cursor_changed(); RET(p); }
+static void ShowCursor_(CPU *c)
+{
+    g_show_count += AI(0) ? 1 : -1;
+    if (input_log()) w64_log("[u32-ptr] ShowCursor(%d) -> %d", AI(0) ? 1 : 0, g_show_count);
+    cursor_changed(); RET((uint32_t)g_show_count);
+}
+/* GetCursorInfo(CURSORINFO*): cbSize 0, flags 4 (CURSOR_SHOWING), hCursor 8, ptScreenPos 16. The game reads
+ * the pointer position from here too, so it must be the same one GetCursorPos reports. */
+static void GetCursorInfo_(CPU *c)
+{
+    static unsigned n;
+    uint8_t *p = AP(0);
+    if (!p) RET(0);
+    uint32_t flags = g_show_count >= 0 ? 1u : 0u;
+    int32_t pt[2] = { g_mx, g_my };
+    memcpy(p + 4, &flags, 4); memcpy(p + 8, &g_cursor_handle, 8); memcpy(p + 16, pt, 8);
+    if (ptr_log_ok(&n)) w64_log("[u32-ptr] GetCursorInfo -> flags %u cursor %#llx at %d,%d #%u", flags, (unsigned long long)g_cursor_handle, g_mx, g_my, n);
+    RET(1);
+}
 static void TrackMouseEvent_(CPU *c) { RET(1); }
 static void GetKeyboardLayout_(CPU *c) { RET(0x04090409ull); }
 static void GetKeyboardLayoutNameW_(CPU *c) { utf8_to_w16("00000409", (uint16_t *)AP(0), 9); RET(1); }
@@ -1004,6 +1131,8 @@ static const w64_export_t user32_exports[] = {
     { "USER32.dll", "GetActiveWindow", GetActiveWindow_ }, { "USER32.dll", "GetForegroundWindow", GetForegroundWindow_ },
     { "USER32.dll", "SetForegroundWindow", SetForegroundWindow_ }, { "USER32.dll", "AllowSetForegroundWindow", ret1 },
     { "USER32.dll", "SetCapture", SetCapture_ }, { "USER32.dll", "ReleaseCapture", ReleaseCapture_ },
+    { "USER32.dll", "GetCapture", GetCapture_ }, { "USER32.dll", "GetCursorInfo", GetCursorInfo_ },
+    { "USER32.dll", "WindowFromPoint", WindowFromPoint_ }, { "USER32.dll", "SendInput", SendInput_ },
     { "USER32.dll", "EnumWindows", EnumWindows_ },
     { "USER32.dll", "PeekMessageW", PeekMessageW_ }, { "USER32.dll", "PeekMessageA", PeekMessageW_ },
     { "USER32.dll", "GetMessageW", GetMessageW_ }, { "USER32.dll", "TranslateMessage", TranslateMessage_ },
