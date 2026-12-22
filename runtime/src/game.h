@@ -21,4 +21,7 @@
 #define GAME_ANDROID_PKG    "dev.ahport.atomicheart"
 
 /* Default game arguments. Atomic Heart defaults to D3D12; this runtime presents through DXVK (D3D11). */
-#define GAME_DEFAULT_ARGS   "-dx11 -nosplash -windowed"
+/* -nothreadtimeout: while the app is paused (screen off, lid closed) the render thread waits in Present
+ * for a surface, and without it Unreal's GameThread-waits-for-RenderThread check declares a fatal error
+ * after a few minutes of sleep and leaves the engine broken for when the device wakes. */
+#define GAME_DEFAULT_ARGS   "-dx11 -nosplash -windowed -nothreadtimeout"

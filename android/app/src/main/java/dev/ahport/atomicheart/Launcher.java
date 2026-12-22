@@ -422,13 +422,7 @@ public class Launcher extends Activity {
         getWindow().setNavigationBarColor(C_BG);
         play.requestFocus();
         refresh();
-        // A fresh start (e.g. after the task was swiped away mid-game): upload what the last session saved.
-        if (b == null && cloudToken() != null) {
-            File user = userDir(this);
-            new Thread(() -> {
-                if (CloudSync.deviceChangedSinceSync(user)) ui.post(() -> syncCloudSaves(false, null));
-            }, "cloud-check").start();
-        }
+        // Saves the last session left unsynced are uploaded from onResume (which also runs on a fresh start).
     }
 
     @Override protected void onResume() {
@@ -438,6 +432,13 @@ public class Launcher extends Activity {
         if (gameLaunched && !gameRunning()) {
             gameLaunched = false;
             syncCloudSaves(false, null);   // the session ended: upload its saves, as Steam does on exit
+        } else if (!gameLaunched && cloudToken() != null && !syncing) {
+            // Any other return to the launcher (a fresh start, or after the game crashed or was killed while
+            // this activity was gone): upload what changed since the last sync, unless a session still runs.
+            File user = userDir(this);
+            new Thread(() -> {
+                if (!gameRunning() && CloudSync.deviceChangedSinceSync(user)) ui.post(() -> syncCloudSaves(false, null));
+            }, "cloud-check").start();
         }
     }
 

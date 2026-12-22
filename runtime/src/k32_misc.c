@@ -288,8 +288,17 @@ static void TerminateProcess_(CPU *c) { w64_log("[proc] TerminateProcess(%d)", A
 static void GetExitCodeProcess_(CPU *c) { if (A(1)) wr32(A(1), 0); RET(1); }
 static void CreateProcessW_(CPU *c) { char *u = A(1) ? w16_to_utf8(AW(1), -1) : strdup(""); w64_log("[proc] CreateProcessW %s (refused)", u); free(u); w64_set_last_error(2); RET(0); }
 static void IsDebuggerPresent_(CPU *c) { static int d = -1; if (d < 0) d = getenv("W64_UE_LOG") != NULL; RET(d ? 1 : 0); }
-static void OutputDebugStringA_(CPU *c) { w64_log("[dbg] %s", AS(0)); RETV(); }
-static void OutputDebugStringW_(CPU *c) { char *u = w16_to_utf8(AW(0), -1); w64_log("[dbg] %s", u); free(u); RETV(); }
+/* Set once Unreal reports a fatal error through the debug output. On Windows the RaiseException that
+ * follows ends the process (crash reporter, exit); here it would return and the engine would carry on
+ * in a broken state, so RaiseException_ exits instead (the launcher then syncs the saves). */
+static volatile int g_engine_fatal;
+static void dbg_out(const char *s)
+{
+    w64_log("[dbg] %s", s);
+    if (s && (strstr(s, "LowLevelFatalError") || strstr(s, "Fatal error!"))) g_engine_fatal = 1;
+}
+static void OutputDebugStringA_(CPU *c) { dbg_out(AS(0)); RETV(); }
+static void OutputDebugStringW_(CPU *c) { char *u = w16_to_utf8(AW(0), -1); dbg_out(u); free(u); RETV(); }
 static void SetErrorMode_(CPU *c) { RET(0); }
 static void SetUnhandledExceptionFilter_(CPU *c) { RET(0); }
 static void UnhandledExceptionFilter_(CPU *c) { RET(1); }
@@ -664,6 +673,7 @@ static void RaiseException_(CPU *c)
     if (code == 0x406D1388u) RETV();             /* MS_VC_EXCEPTION: SetThreadName */
     w64_log("[exc] RaiseException %#x flags %#x from %#llx", code, AU(1), (unsigned long long)ret);
     if (AU(1) & 1) w64_fatal(c, "non-continuable exception %#x", code);
+    if (g_engine_fatal) w64_fatal(c, "engine fatal error (exception %#x); exiting", code);
     RETV();
 }
 static void RtlCaptureContext_(CPU *c)
