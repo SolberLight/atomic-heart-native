@@ -9,6 +9,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -23,7 +24,7 @@
 char w64_gamedir[1024] = ".";
 char w64_userdir[1024] = "./user";
 static const char *VGAME = "C:\\Game";
-static char g_cwd[1024] = "C:\\Game\\ScarletNexus\\Binaries\\Win64";
+static char g_cwd[1024] = GAME_WIN_BINDIR;
 static pthread_mutex_t g_cwd_mu = PTHREAD_MUTEX_INITIALIZER;
 static void full_path(const char *in, char *out, size_t cap);
 
@@ -459,6 +460,21 @@ static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint
     w64_set_last_error(exists && (disp == 2 || disp == 4) ? ERROR_ALREADY_EXISTS : 0);
     if (w64_trace) w64_log("[file] open %s -> fd %d", path, fd);
     return w64_handle_new(H_FILE, o);
+}
+
+/* HANDLE ReOpenFile(HANDLE, DWORD access, DWORD share, DWORD flags): a second handle to the same file with
+ * its own file position */
+static void ReOpenFile_(CPU *c)
+{
+    fobj_t *o = fobj(A(0));
+    if (!o || o->std || o->is_dir || !o->path[0]) { w64_set_last_error(6); RET(INVALID_HANDLE); }   /* ERROR_INVALID_HANDLE */
+    uint32_t access = AU(1);
+    int wr = (access & 0x40000000) || (access & 0x10000000) || (access & 0x2) || (access & 0x4);
+    int fd = open(o->path, (wr ? O_RDWR : O_RDONLY) | O_CLOEXEC);
+    if (fd < 0) fd = dup(o->fd);
+    if (fd < 0) { w64_set_last_error(errno_to_win(errno)); RET(INVALID_HANDLE); }
+    fobj_t *n = calloc(1, sizeof *n); n->fd = fd; snprintf(n->path, sizeof n->path, "%s", o->path);
+    RET(w64_handle_new(H_FILE, n));
 }
 
 static void CreateFileW_(CPU *c)
@@ -1250,7 +1266,7 @@ static const w64_export_t k32_file_exports[] = {
     { "KERNEL32.dll", "SetFileTime", SetFileTime_ },
     { "KERNEL32.dll", "GetFileInformationByHandle", GetFileInformationByHandle_ },
     { "KERNEL32.dll", "GetTempFileNameW", GetTempFileNameW_ },
-    { "KERNEL32.dll", "CreateFileW", CreateFileW_ },
+    { "KERNEL32.dll", "CreateFileW", CreateFileW_ }, { "KERNEL32.dll", "ReOpenFile", ReOpenFile_ },
     { "KERNEL32.dll", "CreateFileA", CreateFileA_ },
     { "KERNEL32.dll", "ReadFile", ReadFile_ },
     { "KERNEL32.dll", "WriteFile", WriteFile_ },

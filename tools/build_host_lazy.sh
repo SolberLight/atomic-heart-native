@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux x86-64 Lazy JIT host build for Scarlet Nexus.
+# Linux x86-64 Lazy JIT host build for Atomic Heart.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -30,8 +30,8 @@ if [ ! -f "$o" ] || [ gfx/hp_d3d11.cpp -nt "$o" ]; then
   clang++ -std=c++17 -O1 -g -w $DX -c gfx/hp_d3d11.cpp -o "$o"
 fi
 
-clang++ -o build/host-lazy/snport-lazy build/host-lazy/rt/*.o \
+clang++ -o build/host-lazy/ahport-lazy build/host-lazy/rt/*.o \
   jit/target/x86_64-unknown-linux-gnu/release/libcfjit.a \
   build/dxvk-host/libhp_dxvk.a \
   -lvulkan -lX11 -lpthread -ldl -lm
-ls -lh build/host-lazy/snport-lazy
+ls -lh build/host-lazy/ahport-lazy

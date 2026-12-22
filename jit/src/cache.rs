@@ -17,7 +17,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-const CACHE_MAGIC: &[u8; 8] = b"SNPORTJ1";
+const CACHE_MAGIC: &[u8; 8] = b"AHPORTJ1";
 const RECORD_MAGIC: u32 = 0x5245_4331; // "REC1"
 
 /// Cached code embeds the code-table geometry (inline call probes), whether it was built with

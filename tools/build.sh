@@ -1,6 +1,6 @@
 #!/bin/sh
-# One-shot clean-room Android APK build for Scarlet Nexus (arm64-v8a, Lazy JIT):
-#   tools/build.sh --lazy   -> out/ScarletNexus-Android-Lazy-<version>.apk
+# One-shot clean-room Android APK build for Atomic Heart (arm64-v8a, Lazy JIT):
+#   tools/build.sh --lazy   -> out/AtomicHeart-Android-Lazy-<version>.apk
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -33,22 +33,22 @@ if [ ! -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png ] || [ ! -f do
 fi
 
 echo "== 6/6 build & sign APK"
-if [ -z "$SNPORT_KEYSTORE" ]; then
+if [ -z "$AHPORT_KEYSTORE" ]; then
   KS="$ROOT/work/release.keystore"
   mkdir -p "$ROOT/work"
   if [ ! -f "$KS" ]; then
     keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
-      -alias snport -keyalg RSA -keysize 2048 -validity 10000 \
-      -dname "CN=ScarletNexusPort, O=LocalBuild" >/dev/null 2>&1
+      -alias ahport -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=AtomicHeartPort, O=LocalBuild" >/dev/null 2>&1
   fi
-  export SNPORT_KEYSTORE="$KS" SNPORT_KEYSTORE_PASSWORD=android SNPORT_KEY_ALIAS=snport SNPORT_KEY_PASSWORD=android
+  export AHPORT_KEYSTORE="$KS" AHPORT_KEYSTORE_PASSWORD=android AHPORT_KEY_ALIAS=ahport AHPORT_KEY_PASSWORD=android
 fi
-export SNPORT_LAZY_JIT=1
+export AHPORT_LAZY_JIT=1
 echo "sdk.dir=$SDK" > android/local.properties
 (cd android && sh ./gradlew -q --no-daemon assembleRelease)
 VER=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2)
 mkdir -p out
-OUT="out/ScarletNexus-Android-Lazy-$VER.apk"
+OUT="out/AtomicHeart-Android-Lazy-$VER.apk"
 cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
 ls -lh "$OUT"
 sha256sum "$OUT"

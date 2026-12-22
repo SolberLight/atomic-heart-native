@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher emblem: a red core inside two crossed orbits. Original artwork for this port; it stays
+     inside the adaptive icon's 66 dp safe zone (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:rotation="32" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M25,54a29,11 0,1 0,58 0a29,11 0,1 0,-58 0z"
+            android:strokeColor="#FFEFE6D2" android:strokeWidth="3.2" android:fillColor="#00000000" />
+    </group>
+    <group android:rotation="-32" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M25,54a29,11 0,1 0,58 0a29,11 0,1 0,-58 0z"
+            android:strokeColor="#FFEFE6D2" android:strokeWidth="3.2" android:fillColor="#00000000" />
+        <path android:pathData="M79.5,54m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0"
+            android:fillColor="#FFEFE6D2" />
+    </group>
+    <path android:pathData="M54,54m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0"
+        android:fillColor="#FFD63A2F" />
+    <path android:pathData="M50.5,49.5m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0"
+        android:fillColor="#55FFFFFF" />
+</vector>

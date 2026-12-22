@@ -1,5 +1,5 @@
 /*
- * steam.c - steam_api64.dll offline stand-in for Scarlet Nexus (enabled only after the Steam ownership check).
+ * steam.c - steam_api64.dll offline stand-in for the hosted game (enabled only after the Steam ownership check).
  */
 #include "w64.h"
 #include <pthread.h>
@@ -13,6 +13,21 @@ const char *w64_current_hostfn(void);
 static int steam_fake(void)
 {
     return w64_owner_appid == W64_STEAM_APPID;
+}
+
+/* Apps the account owns besides the base game (DLC), as confirmed by the launcher: W64_OWNED_APPS="id,id". */
+static int owned_app(uint32_t appid)
+{
+    if (appid == W64_STEAM_APPID) return 1;
+    const char *l = getenv("W64_OWNED_APPS");
+    while (l && *l) {
+        char *end;
+        unsigned long v = strtoul(l, &end, 10);
+        if (end == l) break;
+        if (v == appid) return 1;
+        l = *end ? end + 1 : end;
+    }
+    return 0;
 }
 
 static void SteamAPI_RestartAppIfNecessary_(CPU *c) { RET(0); }
@@ -68,7 +83,9 @@ static void method(CPU *c)
     size_t pl = h ? (size_t)(h - n) : strlen(n);
     char ifn[64];
     snprintf(ifn, sizeof ifn, "%.*s", (int)pl, n);
-    const uint64_t steamid = 0x0110000100000001ull;
+    /* the signed-in account's SteamID64 (W64_STEAMID, set by the launcher after the ownership check) */
+    static uint64_t steamid;
+    if (!steamid) { const char *e = getenv("W64_STEAMID"); steamid = e && *e ? strtoull(e, NULL, 10) : 0; if (steamid >> 52 != 0x011) steamid = 0x0110000100000001ull; }
     uint64_t r = 0;
     int sret = 0;
     if (!strncmp(ifn, "SteamClient", 11)) {
@@ -92,10 +109,14 @@ static void method(CPU *c)
         else if (k == 3) r = (uint64_t)time(NULL);
         else if (k == 4) r = (uintptr_t)"US";
         else if (k == 7) r = 255;
-        else if (k == 8) r = 775500;                         /* Scarlet Nexus AppID */
+        else if (k == 8) r = W64_STEAM_APPID;                /* GetAppID */
         else if (k == 21) r = (uintptr_t)"english";
     } else if (!strncmp(ifn, "STEAMAPPS_INTERFACE_VERSION", 27) || !strncmp(ifn, "SteamApps", 9)) {
-        if (k == 0 || k == 6 || k == 7) r = 1;                /* BIsSubscribed, BIsSubscribedApp, BIsDlcInstalled */
+        /* BIsSubscribed: the base game, whose ownership the launcher confirmed. BIsSubscribedApp / BIsDlcInstalled
+         * answer only for the base game and for apps the launcher listed as owned (W64_OWNED_APPS), so DLC the
+         * account has not bought stays locked. */
+        if (k == 0) r = steam_fake();
+        else if (k == 6 || k == 7) r = steam_fake() && owned_app(AU(1));
         else if (k == 4) r = (uintptr_t)"english";
         else if (k == 5) r = (uintptr_t)"english";
         else if (k == 15) r = 0;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(snportrecomp C CXX)
+project(ahportrecomp C CXX)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 option(W64_LAZY_JIT "Clean-room on-device Cranelift ARM64 JIT (zero lifted game code)" ON)
 set(DXVK_SOURCE "${ROOT}/build/dxvk-src" CACHE PATH "DXVK prepared by gfx/dxvk/prepare.py + shaders.py")

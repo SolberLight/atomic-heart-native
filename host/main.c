@@ -7,6 +7,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <signal.h>
@@ -85,13 +86,13 @@ int main(int argc, char **argv)
     }
     realpath(argv[1], w64_gamedir);
     if (argc > 2) { mkdir(argv[2], 0777); realpath(argv[2], w64_userdir); }
-    else { snprintf(w64_userdir, sizeof w64_userdir, "%s/.snportuser", getenv("HOME") ? getenv("HOME") : "/tmp"); mkdir(w64_userdir, 0777); }
+    else { snprintf(w64_userdir, sizeof w64_userdir, "%s/.ahportuser", getenv("HOME") ? getenv("HOME") : "/tmp"); mkdir(w64_userdir, 0777); }
     if (getenv("W64_TRACE")) w64_trace = atoi(getenv("W64_TRACE"));
-    /* Developer host runs: set W64_OWNER_APPID=775500 only on a machine whose Steam account owns the game
+    /* Developer host runs: set W64_OWNER_APPID=668580 only on a machine whose Steam account owns the game
      * (the launcher's Steam sign-in does this on Android). */
     if (getenv("W64_OWNER_APPID")) w64_owner_appid = (uint32_t)strtoul(getenv("W64_OWNER_APPID"), NULL, 10);
     /* Same default game arguments as the Android launcher (-nosplash: the UE4 splash loads its image via WIC). */
-    if (!getenv("W64_ARGS")) setenv("W64_ARGS", "-d3d11 -nosplash -windowed -ResX=1280 -ResY=720", 1);
+    if (!getenv("W64_ARGS")) setenv("W64_ARGS", GAME_DEFAULT_ARGS " -ResX=1280 -ResY=720", 1);
     { extern int g_eh_trace; if (getenv("W64_EH_TRACE")) g_eh_trace = 1; }
     if (chdir(w64_gamedir)) {}
     w64_log("[host] game %s, user %s", w64_gamedir, w64_userdir);

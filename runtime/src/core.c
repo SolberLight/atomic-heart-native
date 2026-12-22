@@ -3,6 +3,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -655,7 +656,7 @@ int w64_load(const char *gamedir)
         uint8_t *pp = calloc(1, 0x800);      /* RTL_USER_PROCESS_PARAMETERS */
         uint32_t ml = 0x800;
         memcpy(pp, &ml, 4); memcpy(pp + 4, &ml, 4);
-        static uint16_t img[] = u"C:\\Game\\ScarletNexus\\Binaries\\Win64\\ScarletNexus-Win64-Shipping.exe", cmd[] = u"\"C:\\Game\\ScarletNexus\\Binaries\\Win64\\ScarletNexus-Win64-Shipping.exe\"", cwd[] = u"C:\\Game\\ScarletNexus\\Binaries\\Win64\\";
+        static uint16_t img[] = u"" GAME_WIN_EXE, cmd[] = u"\"" GAME_WIN_EXE "\"", cwd[] = u"" GAME_WIN_BINDIR "\\";
         uint16_t l;
         uint64_t q;
         l = (uint16_t)(sizeof img - 2); memcpy(pp + 0x60, &l, 2); l += 2; memcpy(pp + 0x62, &l, 2); q = (uint64_t)(uintptr_t)img; memcpy(pp + 0x68, &q, 8);
@@ -901,7 +902,7 @@ static long long task_cpu(int ktid, char *comm, size_t csz)
  * mid cores and the rest of the process may use every core again, for 30 s, doubling up to 8 min
  * while the contention lasts.
  * Android resets affinity when it moves the app between cpusets (background and back), so the
- * masks are checked and reapplied each pass. On Android the property debug.snport.pin (0 or 1)
+ * masks are checked and reapplied each pass. On Android the property debug.ahport.pin (0 or 1)
  * switches placement at run time, for A/B tests in one scene. */
 #include <dirent.h>
 #include <sched.h>
@@ -949,7 +950,7 @@ static int pin_prop(void)
 {
 #ifdef __ANDROID__
     char v[PROP_VALUE_MAX] = "";
-    if (__system_property_get("debug.snport.pin", v) > 0) return v[0] != '0';
+    if (__system_property_get(GAME_PROP_PREFIX ".pin", v) > 0) return v[0] != '0';
 #endif
     return -1;
 }
@@ -997,7 +998,7 @@ static void *placer(void *arg)
         int pp = pin_prop();
         if (pp >= 0 && pp != enabled) {
             enabled = pp;
-            w64_log("[pin] placement %s (debug.snport.pin)", enabled ? "on" : "off");
+            w64_log("[pin] placement %s (" GAME_PROP_PREFIX ".pin)", enabled ? "on" : "off");
         }
 
         /* measure */

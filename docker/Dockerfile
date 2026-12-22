@@ -14,14 +14,16 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-too
  && /opt/cargo/bin/rustup target add aarch64-linux-android
 
 ARG ANDROID=1
+# Optional sdkmanager proxy flags, e.g. "--proxy=http --proxy_host=host.docker.internal --proxy_port=18080".
+ARG SDK_PROXY_OPTS=""
 ENV ANDROID_SDK=/sdk ANDROID_HOME=/sdk
 RUN if [ "$ANDROID" = 1 ]; then \
       mkdir -p /sdk/cmdline-tools && cd /tmp && \
       curl -sSL -o clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip && \
       unzip -q clt.zip && mv cmdline-tools /sdk/cmdline-tools/latest && rm clt.zip && \
-      yes | /sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null && \
-      /sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" \
-        "ndk;27.3.13750724" "cmake;3.31.6" "platform-tools" >/dev/null; \
+      yes | /sdk/cmdline-tools/latest/bin/sdkmanager $SDK_PROXY_OPTS --licenses >/dev/null && \
+      /sdk/cmdline-tools/latest/bin/sdkmanager $SDK_PROXY_OPTS "platforms;android-35" "build-tools;35.0.0" \
+        "ndk;27.3.13750724" "cmake;3.31.6" "platform-tools"; \
     fi
 ENV PATH=/opt/cargo/bin:/sdk/platform-tools:$PATH
 WORKDIR /w

@@ -1,4 +1,4 @@
-package io.github.solberlight.scarletnexus;
+package dev.ahport.atomicheart;
 
 import android.content.ContentResolver;
 import android.content.Context;
@@ -24,11 +24,12 @@ import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 /**
- * Copies the player's own Scarlet Nexus PC installation (Steam or DRM-free)
+ * Copies the player's own Atomic Heart PC installation (Steam or DRM-free)
  * into app storage, or unpacks a Plum Hub ZIP/ZIP64 data pack via FileChannel.
  */
 final class GameImporter {
-    static final String MAIN_EXE = "ScarletNexus/Binaries/Win64/ScarletNexus-Win64-Shipping.exe";
+    static final String GAME_DIR = "AtomicHeart";
+    static final String MAIN_EXE = GAME_DIR + "/Binaries/Win64/AtomicHeart-Win64-Shipping.exe";
 
     interface Progress { void update(String file, long done, long total, long bytesPerSecond); }
 
@@ -62,9 +63,8 @@ final class GameImporter {
 
     static boolean installed(File dir) {
         return new File(dir, MAIN_EXE).isFile()
-            && new File(dir, "ScarletNexus/Content/Paks/pakchunk0-WindowsNoEditor.pak").isFile()
-            && new File(dir, "ScarletNexus/Content/Paks/global.ucas").isFile()
-            && new File(dir, "ScarletNexus/Content/Paks/global.utoc").isFile();
+            && new File(dir, GAME_DIR + "/Content/Paks/pakchunk0-WindowsNoEditor.pak").isFile()
+            && new File(dir, "Engine").isDirectory();
     }
 
     /**
@@ -72,7 +72,7 @@ final class GameImporter {
      * wrapper leaves this section untouched, so it identifies the build whether or not the wrapper is present.
      */
     static final java.util.Set<String> KNOWN_TEXT_SHA256 = java.util.Collections.singleton(
-            "12a42ebe20222096fd527cb2e46674021623d662f2eb2e63a7960d25ba88503f");   // Steam build 8358165 (2022-03-11)
+            "4d5f40a86c70253d7f248606099b1bd0376dc53b21a3aa724071a5c69ce9aacb");   // Steam build 24534183 (depot 668581 manifest 1879284477080962633)
 
     /** SHA-256 (hex) of the executable's raw .text section, or null if it cannot be read as a PE32+ image. */
     static String textSha256(File exe) {
@@ -132,7 +132,7 @@ final class GameImporter {
             while (c.moveToNext()) {
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) {
                     String name = c.getString(1);
-                    if ("ScarletNexus".equalsIgnoreCase(name)) hasGame = true;
+                    if (GAME_DIR.equalsIgnoreCase(name)) hasGame = true;
                     if ("Engine".equalsIgnoreCase(name)) hasEngine = true;
                     dirs.add(c.getString(0));
                 }
@@ -203,7 +203,7 @@ final class GameImporter {
             for (File f : fs) {
                 String n = f.getName().toLowerCase(Locale.ROOT);
                 if (f.isFile() && f.canRead() && n.endsWith(".zip")
-                        && (dir != HUB_FALLBACK || n.startsWith("snport") || n.startsWith("scarlet-nexus")))
+                        && (dir != HUB_FALLBACK || n.startsWith("ahport") || n.startsWith("atomic-heart")))
                     return f;
             }
         }

@@ -12,6 +12,7 @@
  */
 #pragma once
 #include "cpu64.h"
+#include "game.h"
 #include "w64_gen.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -84,7 +85,7 @@ typedef struct {
 } w64_module_t;
 extern w64_module_t g_mods[W64_MAX_MODULES];
 /* Steam app whose ownership the launcher confirmed (Steam sign-in), or 0. See modules.c. */
-#define W64_STEAM_APPID 775500u
+#define W64_STEAM_APPID GAME_STEAM_APPID
 extern uint32_t w64_owner_appid;
 extern int g_nmods;
 w64_module_t *w64_module_find(const char *name);

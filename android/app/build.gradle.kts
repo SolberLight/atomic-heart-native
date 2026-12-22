@@ -1,31 +1,31 @@
 plugins { id("com.android.application") }
 
 android {
-    namespace = "io.github.solberlight.scarletnexus"
+    namespace = "dev.ahport.atomicheart"
     compileSdk = 35
     ndkVersion = "27.3.13750724"
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "io.github.solberlight.scarletnexus"
+        applicationId = "dev.ahport.atomicheart"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3"
+        versionCode = 1
+        versionName = "0.0.1"
         ndk { abiFilters += "arm64-v8a" }
-        // Profiling from adb (simpleperf) only in development builds: SNPORT_PROFILEABLE=1.
-        manifestPlaceholders["profileable"] = (System.getenv("SNPORT_PROFILEABLE") == "1").toString()
-        val isLazy = System.getenv("SNPORT_LAZY_JIT") != "0"
+        // Profiling from adb (simpleperf) only in development builds: AHPORT_PROFILEABLE=1.
+        manifestPlaceholders["profileable"] = (System.getenv("AHPORT_PROFILEABLE") == "1").toString()
+        val isLazy = System.getenv("AHPORT_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())
     }
     buildFeatures { buildConfig = true }
     packaging { jniLibs { useLegacyPackaging = true } }
-    val ks = System.getenv("SNPORT_KEYSTORE")
+    val ks = System.getenv("AHPORT_KEYSTORE")
     signingConfigs {
         if (ks != null) create("own") {
             storeFile = file(ks)
-            storePassword = System.getenv("SNPORT_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("SNPORT_KEY_ALIAS")
-            keyPassword = System.getenv("SNPORT_KEY_PASSWORD")
+            storePassword = System.getenv("AHPORT_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("AHPORT_KEY_ALIAS")
+            keyPassword = System.getenv("AHPORT_KEY_PASSWORD")
         }
     }
     buildTypes {

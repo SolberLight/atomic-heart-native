@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -181,6 +182,25 @@ static void cnd_wait_(CPU *c) { pthread_cond_t *cv = cnd_get(A(0)); pthread_mute
 static void cnd_broadcast_(CPU *c) { pthread_cond_t *cv = cnd_get(A(0)); if (cv) pthread_cond_broadcast(cv); RET(0); }
 static void thrd_yield_(CPU *c) { sched_yield(); RETV(); }
 static void thrd_id_(CPU *c) { RET(w64_thread_id()); }
+/* _Thrd_success 0, _Thrd_timedout 2, _Thrd_busy 3 */
+static void cnd_signal_(CPU *c) { pthread_cond_t *cv = cnd_get(A(0)); if (cv) pthread_cond_signal(cv); RET(0); }
+/* int _Cnd_timedwait(_Cnd_t, _Mtx_t, const _timespec64 *abs_utc) */
+static void cnd_timedwait_(CPU *c)
+{
+    pthread_cond_t *cv = cnd_get(A(0)); pthread_mutex_t *pm = mtx_get(A(1));
+    if (!cv || !pm) RET(4);
+    if (!A(2)) { pthread_cond_wait(cv, pm); RET(0); }
+    struct timespec ts = { (time_t)(int64_t)rd64(A(2)), (long)(int32_t)rd32(A(2) + 8) };
+    RET(pthread_cond_timedwait(cv, pm, &ts) == ETIMEDOUT ? 2 : 0);
+}
+static void mtx_trylock_(CPU *c) { pthread_mutex_t *pm = mtx_get(A(0)); RET(pm && pthread_mutex_trylock(pm) == 0 ? 0 : 3); }
+static void mtx_current_owns_(CPU *c) { RET(1); }
+uint64_t w64_qpc(void);
+static void query_perf_counter_(CPU *c) { RET(w64_qpc()); }
+static void query_perf_frequency_(CPU *c) { RET(10000000ull); }
+/* 100 ns ticks since 1970-01-01 UTC */
+static void xtime_get_ticks_(CPU *c) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); RET((uint64_t)ts.tv_sec * 10000000ull + (uint64_t)ts.tv_nsec / 100u); }
+static void xinvalid_argument_(CPU *c) { w64_fatal(c, "std::_Xinvalid_argument(%s)", A(0) ? AS(0) : "?"); }
 static pthread_mutex_t g_sptr_mu = PTHREAD_MUTEX_INITIALIZER;
 static void lock_sptr_(CPU *c) { pthread_mutex_lock(&g_sptr_mu); RETV(); }
 static void unlock_sptr_(CPU *c) { pthread_mutex_unlock(&g_sptr_mu); RETV(); }
@@ -199,6 +219,7 @@ static uint64_t g_msvcp_facet[8];
 
 static void sb_init_obj(uint64_t s);
 static void ios_init_obj(uint64_t ios, uint64_t sb);
+static void msvcp_ret_this_(CPU *c);
 static void msvcp_init_cerr(void)
 {
     if (g_msvcp_cerr_inited) return;
@@ -234,6 +255,19 @@ uint64_t w64_data_import(const char *dll, const char *name)
     if (!strcmp(name, "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A")) return (uint64_t)(uintptr_t)&g_msvcp_id_codecvt_w;
     if (!strcmp(name, "?id@?$ctype@D@std@@2V0locale@2@A")) return (uint64_t)(uintptr_t)&g_msvcp_id_ctype_c;
     if (!strcmp(name, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")) return (uint64_t)(uintptr_t)&g_msvcp_raise_handler;
+    /* std::cout: the same discarding stream as cerr */
+    if (!strcmp(name, "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A")) {
+        msvcp_init_cerr();
+        return (uint64_t)(uintptr_t)g_msvcp_cerr;
+    }
+    /* Base-class vtables (facet, codecvt_base, codecvt<wchar_t>, basic_istream<char>): constructors of
+     * classes derived from them in the game store these before their own vtable, and destructors store
+     * them back. Every slot returns `this` (slot 0 is the deleting destructor; nothing is freed). */
+    if (!strncmp(name, "??_7", 4)) {
+        static uint64_t vt[32];
+        if (!vt[0]) { uint64_t f = w64_hostfn("msvcp::base_vtable", msvcp_ret_this_); for (int i = 0; i < 32; i++) vt[i] = f; }
+        return (uint64_t)(uintptr_t)vt;
+    }
     return 0;
 }
 
@@ -429,6 +463,17 @@ static void sb_snextc_(CPU *c)
     if (gp && gc && (int32_t)rd32(gc) > 1) {
         uint64_t p = rd64(gp) + 1;
         wr64(gp, p);
+        wr32(gc, rd32(gc) - 1);
+        RET(rd8(p));
+    }
+    RET((uint32_t)-1);
+}
+static void sb_sbumpc_(CPU *c)
+{
+    uint64_t s = A(0), gp = s ? rd64(s + 0x38) : 0, gc = s ? rd64(s + 0x50) : 0;
+    if (gp && gc && (int32_t)rd32(gc) > 0) {
+        uint64_t p = rd64(gp);
+        wr64(gp, p + 1);
         wr32(gc, rd32(gc) - 1);
         RET(rd8(p));
     }
@@ -1001,7 +1046,7 @@ static void u_fstat64_(CPU *c)
 }
 static void u_getcwd_(CPU *c)
 {
-    static const char *cwd = "C:\\Game\\ScarletNexus\\Binaries\\Win64";
+    static const char *cwd = GAME_WIN_BINDIR;
     char *buf = (char *)AP(0);
     int maxlen = AI(1);
     size_t len = strlen(cwd) + 1;
@@ -1018,7 +1063,7 @@ static void u_getcwd_(CPU *c)
 }
 static void u_wgetcwd_(CPU *c)
 {
-    static const char *cwd = "C:\\Game\\ScarletNexus\\Binaries\\Win64";
+    static const char *cwd = GAME_WIN_BINDIR;
     uint16_t *buf = (uint16_t *)AP(0);
     int maxlen = AI(1);
     int need = utf8_to_w16(cwd, NULL, 0);
@@ -1075,7 +1120,7 @@ static void k32_GetProcessTimes_(CPU *c)
 static void k32_GetProcessHandleCount_(CPU *c) { if (A(1)) wr32(A(1), 64); RET(1); }
 static void k32_QueryFullProcessImageNameW_(CPU *c)
 {
-    static const char *p = "C:\\Game\\ScarletNexus\\Binaries\\Win64\\ScarletNexus-Win64-Shipping.exe";
+    static const char *p = GAME_WIN_EXE;
     uint32_t cap = A(3) ? rd32(A(3)) : 0;
     int need = utf8_to_w16(p, NULL, 0);
     if (A(2) && cap >= (uint32_t)need) {
@@ -1232,6 +1277,16 @@ static const w64_export_t ue5_compat_exports[] = {
     { "MSVCP140.dll", "_Cnd_destroy_in_situ", cnd_destroy_in_situ_ },
     { "MSVCP140.dll", "_Cnd_wait", cnd_wait_ },
     { "MSVCP140.dll", "_Cnd_broadcast", cnd_broadcast_ },
+    { "MSVCP140.dll", "_Cnd_signal", cnd_signal_ },
+    { "MSVCP140.dll", "_Cnd_timedwait", cnd_timedwait_ },
+    { "MSVCP140.dll", "_Mtx_trylock", mtx_trylock_ },
+    { "MSVCP140.dll", "_Mtx_current_owns", mtx_current_owns_ },
+    { "MSVCP140.dll", "_Query_perf_counter", query_perf_counter_ },
+    { "MSVCP140.dll", "_Query_perf_frequency", query_perf_frequency_ },
+    { "MSVCP140.dll", "_Xtime_get_ticks", xtime_get_ticks_ },
+    { "MSVCP140.dll", "?_Xinvalid_argument@std@@YAXPEBD@Z", xinvalid_argument_ },
+    { "MSVCP140.dll", "?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ", sb_sbumpc_ },
+    { "MSVCP140.dll", "?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z", u_retv_ },
     { "MSVCP140.dll", "_Cnd_do_broadcast_at_thread_exit", u_retv_ },
     { "MSVCP140.dll", "_Thrd_yield", thrd_yield_ },
     { "MSVCP140.dll", "_Thrd_id", thrd_id_ },

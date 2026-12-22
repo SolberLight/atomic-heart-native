@@ -9,6 +9,7 @@
  * functions (sentinels), and each module with a TLS directory gets its own TLS index.
  */
 #include "w64.h"
+#include "game.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -126,7 +127,7 @@ static int map_module(w64_module_t *m, const char *gamedir)
     /* Steam DRM wrapper (SteamStub) policy. The wrapper's job is to confirm that a Steam account owns the
      * game; it needs a Windows Steam client, which does not exist here. The launcher does that confirmation
      * itself (Steam sign-in, SteamOwnership.java) and checks that the code is a known Steam build, then passes
-     * w64_owner_appid. Only then, and only for an unencrypted 3.1 wrapper bound to Scarlet Nexus whose original
+     * w64_owner_appid. Only then, and only for an unencrypted 3.1 wrapper bound to this game (GAME_STEAM_APPID) whose original
      * entry point is in .text, does the runtime enter at the game's own entry point, in memory only (files on
      * disk are never changed). Anything else is refused. */
     {

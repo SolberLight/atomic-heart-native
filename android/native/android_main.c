@@ -1,14 +1,16 @@
 /*
- * android_main.c - SDL3 entry on Android for Scarlet Nexus (Unreal Engine 4.25).
+ * android_main.c - SDL3 entry on Android for Atomic Heart (Unreal Engine 4).
  * SDLActivity calls SDL_main on its SDLThread with <game dir> <user dir>.
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <SDL3/SDL.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -39,7 +41,7 @@ void w64_shutdown(int code)
 static void env_from_property(void)
 {
     char v[PROP_VALUE_MAX] = "";
-    __system_property_get("debug.snport.env", v);
+    __system_property_get(GAME_PROP_PREFIX ".env", v);
     if (!v[0]) return;
     char *save = NULL;
     for (char *t = strtok_r(v, ";", &save); t; t = strtok_r(NULL, ";", &save)) {
@@ -47,7 +49,7 @@ static void env_from_property(void)
         if (!eq) continue;
         *eq = 0;
         setenv(t, eq + 1, 1);
-        __android_log_print(ANDROID_LOG_INFO, "snport", "env %s=%s", t, eq + 1);
+        __android_log_print(ANDROID_LOG_INFO, "ahport", "env %s=%s", t, eq + 1);
     }
 }
 
@@ -200,7 +202,7 @@ static void gamepad_event(const SDL_Event *e)
     pad_publish();
 }
 
-JNIEXPORT void JNICALL Java_io_github_solberlight_scarletnexus_GameActivity_nativeSetPad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt,
+JNIEXPORT void JNICALL Java_dev_ahport_atomicheart_GameActivity_nativeSetPad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt,
                                                                             jint lx, jint ly, jint rx, jint ry)
 {
     (void)env; (void)cls;
@@ -209,6 +211,52 @@ JNIEXPORT void JNICALL Java_io_github_solberlight_scarletnexus_GameActivity_nati
     g_vpad.lx = (int16_t)lx; g_vpad.ly = (int16_t)ly; g_vpad.rx = (int16_t)rx; g_vpad.ry = (int16_t)ry;
     pthread_mutex_unlock(&g_pad_mu);
     pad_publish();
+}
+
+/* ---- rumble: XInputSetState (xinput.c) -> the gamepad's motors ----
+ * The game thread only records the two motor speeds; the SDL thread, which owns g_pad, applies them.
+ * XInput motors run until the game changes them, while SDL rumble takes a duration: each update gets
+ * one second and is extended only while the game keeps presenting frames, so a paused or stuck game
+ * never leaves the motor running. SDL sends the speeds to the controller's own vibrators
+ * (SDLControllerManager), which is how the AYN Thor/Odin's built-in motor is driven too. */
+static atomic_uint g_rumble;               /* low << 16 | high */
+static atomic_int g_rumble_posted;
+static Uint32 g_rumble_event;
+
+void w64_xinput_rumble(int idx, uint16_t low, uint16_t high)
+{
+    if (idx != 0) return;
+    unsigned v = (unsigned)low << 16 | high;
+    if (atomic_exchange(&g_rumble, v) == v) return;
+    if (g_rumble_event && !atomic_exchange(&g_rumble_posted, 1)) {
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = g_rumble_event;
+        if (!SDL_PushEvent(&e)) atomic_store(&g_rumble_posted, 0);
+    }
+}
+
+static void rumble_apply(int changed)
+{
+    static unsigned applied;
+    static unsigned long frame;
+    unsigned v = atomic_load(&g_rumble);
+    unsigned long f = hp_present_count();
+    if (!changed && (!v || f == frame)) return;
+    frame = f;
+    if (!g_pad) return;
+    static int percent = -1;                /* W64_RUMBLE: strength from the launcher, 0 = off */
+    if (percent < 0) { const char *e = getenv("W64_RUMBLE"); percent = e && *e ? atoi(e) : 100; if (percent < 0) percent = 0; }
+    unsigned lo = (v >> 16) * (unsigned)percent / 100, hi = (v & 0xffff) * (unsigned)percent / 100;
+    if (lo > 0xffff) lo = 0xffff;
+    if (hi > 0xffff) hi = 0xffff;
+    bool ok = SDL_RumbleGamepad(g_pad, (Uint16)lo, (Uint16)hi, lo | hi ? 1000 : 0);
+    static int logged;
+    if (v && v != applied && logged < 3) {
+        logged++;
+        w64_log("[android] rumble %u/%u -> %s", v >> 16, v & 0xffff, ok ? "ok" : SDL_GetError());
+    }
+    applied = v;
 }
 
 static void *tap_thread(void *arg)
@@ -220,7 +268,7 @@ static void *tap_thread(void *arg)
     return NULL;
 }
 
-JNIEXPORT void JNICALL Java_io_github_solberlight_scarletnexus_GameActivity_nativeTap(JNIEnv *env, jclass cls, jfloat x, jfloat y)
+JNIEXPORT void JNICALL Java_dev_ahport_atomicheart_GameActivity_nativeTap(JNIEnv *env, jclass cls, jfloat x, jfloat y)
 {
     (void)env; (void)cls;
     int px = (int)(x * (float)(g_sw > 0 ? g_sw : 1280));
@@ -230,7 +278,7 @@ JNIEXPORT void JNICALL Java_io_github_solberlight_scarletnexus_GameActivity_nati
     if (pthread_create(&th, NULL, tap_thread, (void *)(uintptr_t)packed) == 0) pthread_detach(th);
 }
 
-JNIEXPORT void JNICALL Java_io_github_solberlight_scarletnexus_GameActivity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
+JNIEXPORT void JNICALL Java_dev_ahport_atomicheart_GameActivity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
     int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f);
@@ -342,7 +390,7 @@ static void migrate_gus_perf(const char *gus_path, const char *dir, const char *
 static void seed_ue_config(const char *userdir, int sw, int sh)
 {
     char dir[1400], p[1500];
-    snprintf(dir, sizeof dir, "%s/C/Users/Player/AppData/Local/ScarletNexus/Saved/Config/WindowsNoEditor", userdir);
+    snprintf(dir, sizeof dir, "%s/C/Users/Player/AppData/Local/" GAME_PROJECT "/Saved/Config/WindowsNoEditor", userdir);
     mkdirs(dir);
     int aa = 2;                                    /* TAA, Unreal Engine 4's own default */
     const char *aa_env = getenv("W64_AA_METHOD");
@@ -433,8 +481,8 @@ static void setup_custom_vk_driver(void)
 __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 {
     env_from_property();
-    snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argc > 1 ? argv[1] : "/sdcard/Android/data/io.github.solberlight.scarletnexus/files/game");
-    snprintf(w64_userdir, sizeof w64_userdir, "%s", argc > 2 ? argv[2] : "/sdcard/Android/data/io.github.solberlight.scarletnexus/files/user");
+    snprintf(w64_gamedir, sizeof w64_gamedir, "%s", argc > 1 ? argv[1] : "/sdcard/Android/data/" GAME_ANDROID_PKG "/files/game");
+    snprintf(w64_userdir, sizeof w64_userdir, "%s", argc > 2 ? argv[2] : "/sdcard/Android/data/" GAME_ANDROID_PKG "/files/user");
     mkdir(w64_userdir, 0777);
     /* argv[3] "owner=<appid>": the launcher confirmed through Steam sign-in that the account owns the game. */
     if (argc > 3 && !strncmp(argv[3], "owner=", 6)) w64_owner_appid = (uint32_t)strtoul(argv[3] + 6, NULL, 10);
@@ -467,7 +515,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { w64_log("[android] SDL_Init: %s", SDL_GetError()); return 1; }
-    g_win = SDL_CreateWindow("Scarlet Nexus", 0, 0, SDL_WINDOW_FULLSCREEN);
+    g_win = SDL_CreateWindow(GAME_TITLE, 0, 0, SDL_WINDOW_FULLSCREEN);
     if (!g_win) { w64_log("[android] SDL_CreateWindow: %s", SDL_GetError()); return 1; }
     SDL_GetWindowSizeInPixels(g_win, &g_sw, &g_sh);
     const char *rs = getenv("W64_RENDER_SIZE");
@@ -481,7 +529,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     setenv("W64_SCREEN", scr, 1);
     if (!getenv("W64_ARGS")) {
         char args[128];
-        snprintf(args, sizeof args, "-d3d11 -nosplash -windowed -ResX=%d -ResY=%d", g_sw, g_sh);
+        snprintf(args, sizeof args, GAME_DEFAULT_ARGS " -ResX=%d -ResY=%d", g_sw, g_sh);
         setenv("W64_ARGS", args, 1);
     }
     w64_log("[android] game %s user %s screen %dx%d args=%s", w64_gamedir, w64_userdir, g_sw, g_sh, getenv("W64_ARGS"));
@@ -495,9 +543,17 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     pthread_t th;
     if (pthread_create(&th, &at, game_thread, NULL)) { w64_log("[android] pthread_create failed"); return 1; }
 
+    g_rumble_event = SDL_RegisterEvents(1);
     for (;;) {
         SDL_Event e;
-        if (!SDL_WaitEventTimeout(&e, 200)) continue;
+        int got = SDL_WaitEventTimeout(&e, 200);
+        rumble_apply(0);
+        if (!got) continue;
+        if (g_rumble_event && e.type == g_rumble_event) {
+            atomic_store(&g_rumble_posted, 0);
+            rumble_apply(1);
+            continue;
+        }
         switch (e.type) {
         case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
             key(&e.key);

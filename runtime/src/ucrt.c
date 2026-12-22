@@ -766,6 +766,8 @@ static const w64_export_t ucrt_exports[] = {
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vswprintf", ucrt_vswprintf_ },
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsnwprintf_s", ucrt_vsnwprintf_s_ },
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vfprintf", ucrt_vfprintf_ },
+    { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vfprintf_s", ucrt_vfprintf_ },
+    { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vswprintf_s", ucrt_vswprintf_ },
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vfwprintf", ucrt_vfwprintf_ },
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vswscanf", ucrt_vswscanf_ },
     { "api-ms-win-crt-stdio-l1-1-0.dll", "__stdio_common_vsscanf", ucrt_vsscanf_ },

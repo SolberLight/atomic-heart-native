@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Scarlet Nexus Port</string>
+    <string name="app_name">Atomic Heart Port</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
     <string name="subtitle_aot">Statische Rekompilierung für Android (v%1$s · AOT)</string>
     <string name="btn_play">Spielen</string>
     <string name="btn_import_folder">Ordner wählen</string>
     <string name="btn_import_pack">Datenpaket (ZIP) wählen</string>
     <string name="btn_clear_jit_cache">JIT-Cache leeren (%1$s)</string>
-    <string name="cb_full_res">Volle Bildschirmauflösung (schärfer, aber langsamer; sonst max. %1$d px Breite)</string>
+    <string name="btn_render_size">Renderauflösung: %1$d × %2$d</string>
+    <string name="btn_render_native">Renderauflösung: nativ (am schärfsten, am langsamsten)</string>
+    <string name="btn_fps_cap_game">Bildratenbegrenzung: Spieleinstellung</string>
+    <string name="btn_fps_cap">Bildratenbegrenzung: %1$d fps</string>
+    <string name="btn_fps_cap_40">Bildratenbegrenzung: 40 fps (flüssig auf einem 120-Hz-Bildschirm)</string>
+    <string name="status_fps_cap_needs_120hz">40 fps laufen nur auf einem 120-Hz-Bildschirm gleichmäßig, und Android ist auf 60 Hz eingestellt. Stelle Einstellungen → Display → Bildwiederholrate auf 120 Hz.</string>
     <string name="status_data_found">Spieldaten gefunden (%1$s).</string>
     <string name="status_source_imported">importiert</string>
     <string name="status_source_hub">von Plum Hub</string>
@@ -19,14 +24,14 @@
     <string name="status_pack_unreadable_err">Datenpaket nicht lesbar: %1$s</string>
     <string name="progress_extracting">Entpacke Datenpaket: %1$s … %2$.2f / %3$.2f GB%4$s</string>
     <string name="progress_copying">Kopiere %1$s … %2$.2f / %3$.2f GB%4$s</string>
-    <string name="help_text">Benötigt wird der Ordner deiner eigenen Steam-PC-Installation von Scarlet Nexus (Build 8358165; ScarletNexus/Binaries/Win64/ScarletNexus-Win64-Shipping.exe, ScarletNexus/Content/Paks und Engine; ca. 19 GB). Melde dich vor dem ersten Start mit Steam an, damit die App bestätigen kann, dass dein Konto das Spiel besitzt. Importiere ihn über „Ordner wählen“, kopiere ihn per USB nach
+    <string name="help_text">Benötigt wird der Ordner deiner eigenen Steam-PC-Installation von Atomic Heart (Build 24534183; AtomicHeart/Binaries/Win64/AtomicHeart-Win64-Shipping.exe, AtomicHeart/Content/Paks und Engine; ca. 157 GB). Melde dich vor dem ersten Start mit Steam an, damit die App bestätigen kann, dass dein Konto das Spiel besitzt. Importiere ihn über „Ordner wählen“, kopiere ihn per USB nach
 %1$s
-(oder auf der SD-Karte nach Android/data/io.github.solberlight.scarletnexus/files/game), oder öffne ein ZIP/ZIP64-Datenpaket über „Datenpaket (ZIP) wählen“ bzw. lege es nach
+(oder auf der SD-Karte nach Android/data/dev.ahport.atomicheart/files/game), oder öffne ein ZIP/ZIP64-Datenpaket über „Datenpaket (ZIP) wählen“ bzw. lege es nach
 %2$s
 (wird beim nächsten Start automatisch entpackt).
 
 Spielstände und Caches: %3$s</string>
-    <string name="imp_missing_dirs">In diesem Ordner fehlen ScarletNexus und Engine. Wähle deinen Scarlet-Nexus-PC-Ordner.</string>
+    <string name="imp_missing_dirs">In diesem Ordner fehlen AtomicHeart und Engine. Wähle deinen Atomic-Heart-PC-Ordner.</string>
     <string name="imp_low_space">Zu wenig freier Speicher: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_low_space_extract">Zu wenig freier Speicher zum Entpacken: %1$.1f GB nötig, %2$.1f GB frei.</string>
     <string name="imp_cancelled">Import abgebrochen.</string>
@@ -34,7 +39,7 @@ Spielstände und Caches: %3$s</string>
     <string name="imp_done">Import fertig: %1$d Dateien, %2$.2f GB.</string>
     <string name="imp_failed">Import fehlgeschlagen: %1$s</string>
     <string name="imp_extract_failed">Entpacken fehlgeschlagen: %1$s</string>
-    <string name="imp_pack_no_exe">Das Datenpaket enthält kein ScarletNexus/Binaries/Win64/ScarletNexus-Win64-Shipping.exe.</string>
+    <string name="imp_pack_no_exe">Das Datenpaket enthält kein AtomicHeart/Binaries/Win64/AtomicHeart-Win64-Shipping.exe.</string>
     <string name="imp_pack_incomplete">Das Datenpaket ist unvollständig.</string>
     <string name="imp_pack_done">Datenpaket entpackt: %1$.2f GB.</string>
     <string name="imp_zip_eof">unerwartetes Dateiende im ZIP</string>
@@ -50,13 +55,52 @@ Spielstände und Caches: %3$s</string>
     <string name="btn_steam_sign_in_again">Anderes Steam-Konto verwenden</string>
     <string name="status_checking_files">Spieldateien werden geprüft…</string>
     <string name="status_cpu_unsupported">Die CPU dieses Geräts ist zu alt für diese Portierung. Sie braucht ARMv8.2-A (Snapdragon 845 oder neuer; empfohlen: Snapdragon 8 Gen 1 oder neuer). Fehlende CPU-Funktionen: %1$s</string>
-    <string name="status_build_unknown">Spieldaten gefunden, aber ScarletNexus-Win64-Shipping.exe ist nicht der unterstützte Steam-Build (Build 8358165). Verwende die Dateien deiner eigenen Steam-Installation.</string>
-    <string name="status_need_steam">Spieldaten gefunden. Melde dich mit Steam an, um zu bestätigen, dass dein Konto Scarlet Nexus besitzt; erst dann startet das Spiel.</string>
-    <string name="status_ready_owned">Steam-Konto %1$s besitzt Scarlet Nexus. Bereit zum Spielen.</string>
-    <string name="status_not_owned">Steam-Konto %1$s besitzt Scarlet Nexus nicht, daher startet das Spiel nicht.</string>
+    <string name="status_build_unknown">Spieldaten gefunden, aber AtomicHeart-Win64-Shipping.exe ist nicht der unterstützte Steam-Build (Build 24534183). Verwende die Dateien deiner eigenen Steam-Installation.</string>
+    <string name="status_need_steam">Spieldaten gefunden. Melde dich mit Steam an, um zu bestätigen, dass dein Konto Atomic Heart besitzt; erst dann startet das Spiel.</string>
+    <string name="status_ready_owned">Steam-Konto %1$s besitzt Atomic Heart. Bereit zum Spielen.</string>
+    <string name="status_not_owned">Steam-Konto %1$s besitzt Atomic Heart nicht, daher startet das Spiel nicht.</string>
     <string name="status_steam_error">Steam-Anmeldung fehlgeschlagen: %1$s</string>
     <string name="qr_title">Mit Steam anmelden</string>
-    <string name="qr_text">Öffne in der Steam-App den Steam Guard, tippe auf den QR-Scanner und scanne diesen Code. Die App speichert nur, ob dein Konto Scarlet Nexus besitzt (30 Tage); kein Passwort und kein Token.</string>
+    <string name="qr_text">Öffne in der Steam-App den Steam Guard, tippe auf den QR-Scanner und scanne diesen Code. Die App speichert, ob dein Konto Atomic Heart besitzt (30 Tage), und nur auf diesem Gerät die Steam-Anmeldung, die sie für die Steam-Cloud-Synchronisierung braucht. Kein Passwort wird gespeichert.</string>
     <string name="qr_cancel">Abbrechen</string>
     <string name="qr_expired">Der Anmeldecode ist abgelaufen. Bitte erneut versuchen.</string>
+    <!-- Steam Cloud (nur lesen, SteamCloud.java) -->
+    <string name="status_cloud_sign_in">Melde dich bei Steam an, um deine Steam-Cloud-Spielstände abzugleichen.</string>
+    <string name="status_cloud_connecting">Verbinde mit der Steam Cloud…</string>
+    <string name="status_cloud_file">Steam Cloud: %1$d/%2$d %3$s</string>
+    <string name="status_cloud_done">Steam Cloud: %1$d geladen, %2$d hochgeladen, %3$d bereits abgeglichen (Cloud zuletzt geändert %4$s). Spieloptionen bleiben auf diesem Gerät.</string>
+    <string name="status_cloud_backup">Ersetzte Spielstände wurden nach %1$s gesichert</string>
+    <string name="status_cloud_empty">Noch keine Atomic-Heart-Spielstände in der Steam Cloud oder auf diesem Gerät.</string>
+    <string name="status_cloud_error">Steam Cloud: %1$s</string>
+    <!-- GPU-Treiber (GpuDrivers.java) -->
+    <string name="btn_gpu_driver">GPU-Treiber: %1$s</string>
+    <string name="gpu_title">GPU-Treiber</string>
+    <string name="gpu_system_default">Systemtreiber (Qualcomm, Standard)</string>
+    <string name="gpu_installing">GPU-Treiber werden installiert (%1$d)…</string>
+    <string name="gpu_needs_api">%1$s benötigt Android-API %2$d (dieses Gerät hat %3$d).</string>
+    <string name="gpu_selected">%1$s für den nächsten Start ausgewählt.</string>
+    <string name="gpu_import">.zip importieren…</string>
+    <string name="gpu_close">Schließen</string>
+    <string name="gpu_remove">Entfernen…</string>
+    <string name="gpu_remove_title">GPU-Treiber entfernen</string>
+    <string name="gpu_not_a_zip">Die Datei ist kein Treiber-Zip.</string>
+    <string name="gpu_no_meta">Das Zip hat keine meta.json und keine einzelne Vulkan-Bibliothek.</string>
+    <string name="gpu_no_library">Die Treiberbibliothek %1$s fehlt im Zip.</string>
+    <string name="btn_steam_cloud_sync">Spielstände mit der Steam Cloud abgleichen</string>
+    <string name="status_cloud_conflicts">%1$d Spielstand/Spielstände wurden hier und in der Cloud geändert: nichts wurde überschrieben.</string>
+    <string name="cloud_conflict_title">Auf beiden Seiten geänderte Spielstände</string>
+    <string name="cloud_conflict_text">Diese Spielstände unterscheiden sich zwischen diesem Gerät und der Steam Cloud, und beide wurden seit dem letzten Abgleich geändert:\n\n%1$s\n\nWelche Fassung möchtest du behalten? Die andere wird vorher gesichert.</string>
+    <string name="cloud_conflict_device_newer">%1$s: die Fassung auf diesem Gerät ist neuer (hier %2$s, Cloud %3$s)</string>
+    <string name="cloud_conflict_cloud_newer">%1$s: die Fassung in der Cloud ist neuer (hier %2$s, Cloud %3$s)</string>
+    <string name="cloud_conflict_upload">Diese behalten</string>
+    <string name="cloud_conflict_download">Cloud behalten</string>
+    <string name="cloud_conflict_later">Später entscheiden</string>
+    <string name="cloud_failed_title">Steam Cloud nicht erreichbar</string>
+    <string name="cloud_failed_text">Deine Spielstände konnten nicht abgeglichen werden: %1$s\n\nTrotzdem spielen? Der Fortschritt bleibt auf diesem Gerät und wird nach einer späteren Sitzung hochgeladen.</string>
+    <string name="cloud_play_anyway">Trotzdem spielen</string>
+    <string name="section_steam">Steam</string>
+    <string name="section_performance">Leistung</string>
+    <string name="section_files">Spieldateien</string>
+    <string name="btn_rumble">Controller-Vibration: %1$d%%</string>
+    <string name="btn_rumble_off">Controller-Vibration: aus</string>
 </resources>

@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include "w64.h"
+#include "game.h"
 #include <ctype.h>
 #include <pthread.h>
 #include <strings.h>
@@ -264,7 +265,7 @@ static void GetEnvironmentStringsW_(CPU *c)
 }
 static void FreeEnvironmentStringsW_(CPU *c) { free(AP(0)); RET(1); }
 
-static const char *exe_win = "C:\\Game\\ScarletNexus\\Binaries\\Win64\\ScarletNexus-Win64-Shipping.exe";
+static const char *exe_win = GAME_WIN_EXE;
 static char *g_cmdline_a;
 static uint16_t *g_cmdline_w;
 static void cmdline_init(void)

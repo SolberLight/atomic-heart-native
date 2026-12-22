@@ -78,7 +78,21 @@ static void XInputGetState_(CPU *c)
     wr16(s + 8, (uint16_t)p.lx); wr16(s + 10, (uint16_t)p.ly); wr16(s + 12, (uint16_t)p.rx); wr16(s + 14, (uint16_t)p.ry);
     RET(0);
 }
-static void XInputSetState_(CPU *c) { uint32_t i = AU(0); RET(i <= 3 && g_pads[i].connected ? 0 : ERROR_DEVICE_NOT_CONNECTED); }
+/* Rumble goes to the platform layer (android_main.c drives the gamepad's motors; nothing on the host). */
+__attribute__((weak)) void w64_xinput_rumble(int idx, uint16_t low, uint16_t high) { (void)idx; (void)low; (void)high; }
+/* XInputSetState(idx, XINPUT_VIBRATION*): wLeftMotorSpeed 0 (heavy, low frequency), wRightMotorSpeed 2 (light) */
+static void XInputSetState_(CPU *c)
+{
+    uint32_t i = AU(0);
+    if (i > 3 || !g_pads[i].connected) RET(ERROR_DEVICE_NOT_CONNECTED);
+    uint64_t v = A(1);
+    if (v) {
+        uint16_t m[2];
+        memcpy(m, (const void *)(uintptr_t)v, sizeof m);
+        w64_xinput_rumble((int)i, m[0], m[1]);
+    }
+    RET(0);
+}
 /* XINPUT_CAPABILITIES: Type 0, SubType 1, Flags 2, Gamepad 4 (12 bytes), Vibration 16 (4) */
 static void XInputGetCapabilities_(CPU *c)
 {

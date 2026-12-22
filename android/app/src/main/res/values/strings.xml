@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Scarlet Nexus Port</string>
+    <string name="app_name">Atomic Heart Port</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT for Android (v%1$s)</string>
     <string name="subtitle_aot">Static Recompilation for Android (v%1$s · AOT)</string>
     <string name="btn_play">Play</string>
     <string name="btn_import_folder">Choose Folder</string>
     <string name="btn_import_pack">Choose Data Pack (ZIP)</string>
     <string name="btn_clear_jit_cache">Clear JIT Cache (%1$s)</string>
-    <string name="cb_full_res">Full screen resolution (sharper, slower; otherwise max %1$d px wide)</string>
+    <string name="btn_render_size">Render resolution: %1$d × %2$d</string>
+    <string name="btn_render_native">Render resolution: native (sharpest, slowest)</string>
+    <string name="btn_fps_cap_game">Frame cap: game setting</string>
+    <string name="btn_fps_cap">Frame cap: %1$d fps</string>
+    <string name="btn_fps_cap_40">Frame cap: 40 fps (smooth on a 120 Hz screen)</string>
+    <string name="status_fps_cap_needs_120hz">40 fps is only even on a 120 Hz screen, and Android is set to 60 Hz. Set Settings → Display → refresh rate to 120 Hz.</string>
     <string name="status_data_found">Game data found (%1$s).</string>
     <string name="status_source_imported">imported</string>
     <string name="status_source_hub">from Plum Hub</string>
@@ -19,14 +24,14 @@
     <string name="status_pack_unreadable_err">Data pack could not be read: %1$s</string>
     <string name="progress_extracting">Extracting data pack: %1$s … %2$.2f / %3$.2f GB%4$s</string>
     <string name="progress_copying">Copying %1$s … %2$.2f / %3$.2f GB%4$s</string>
-    <string name="help_text">Requires the folder of your own PC copy of Scarlet Nexus from Steam (build 8358165; ScarletNexus/Binaries/Win64/ScarletNexus-Win64-Shipping.exe, ScarletNexus/Content/Paks and Engine; approx. 19 GB). Before the first start, sign in with Steam so the app can confirm your account owns the game. Import it via \"Choose Folder\", copy it via USB to
+    <string name="help_text">Requires the folder of your own PC copy of Atomic Heart from Steam (build 24534183; AtomicHeart/Binaries/Win64/AtomicHeart-Win64-Shipping.exe, AtomicHeart/Content/Paks and Engine; approx. 157 GB). Before the first start, sign in with Steam so the app can confirm your account owns the game. Import it via \"Choose Folder\", copy it via USB to
 %1$s
-(or to Android/data/io.github.solberlight.scarletnexus/files/game on the SD card), or open a ZIP/ZIP64 data pack via \"Choose Data Pack (ZIP)\" or place it in
+(or to Android/data/dev.ahport.atomicheart/files/game on the SD card), or open a ZIP/ZIP64 data pack via \"Choose Data Pack (ZIP)\" or place it in
 %2$s
 (automatically unpacked on next launch).
 
 Saves and caches: %3$s</string>
-    <string name="imp_missing_dirs">ScarletNexus and Engine are missing in this folder. Select your Scarlet Nexus PC installation folder.</string>
+    <string name="imp_missing_dirs">AtomicHeart and Engine are missing in this folder. Select your Atomic Heart PC installation folder.</string>
     <string name="imp_low_space">Not enough free storage: %1$.1f GB required, %2$.1f GB free.</string>
     <string name="imp_low_space_extract">Not enough free storage to extract: %1$.1f GB required, %2$.1f GB free.</string>
     <string name="imp_cancelled">Import cancelled.</string>
@@ -34,7 +39,7 @@ Saves and caches: %3$s</string>
     <string name="imp_done">Import complete: %1$d files, %2$.2f GB.</string>
     <string name="imp_failed">Import failed: %1$s</string>
     <string name="imp_extract_failed">Extraction failed: %1$s</string>
-    <string name="imp_pack_no_exe">The data pack does not contain ScarletNexus/Binaries/Win64/ScarletNexus-Win64-Shipping.exe.</string>
+    <string name="imp_pack_no_exe">The data pack does not contain AtomicHeart/Binaries/Win64/AtomicHeart-Win64-Shipping.exe.</string>
     <string name="imp_pack_incomplete">The data pack is incomplete.</string>
     <string name="imp_pack_done">Data pack extracted: %1$.2f GB.</string>
     <string name="imp_zip_eof">unexpected end of ZIP file</string>
@@ -50,13 +55,52 @@ Saves and caches: %3$s</string>
     <string name="btn_steam_sign_in_again">Use another Steam account</string>
     <string name="status_checking_files">Checking the game files…</string>
     <string name="status_cpu_unsupported">This device\'s CPU is too old for this port. It needs ARMv8.2-A (Snapdragon 845 or newer; Snapdragon 8 Gen 1 or newer recommended). Missing CPU features: %1$s</string>
-    <string name="status_build_unknown">Game data found, but ScarletNexus-Win64-Shipping.exe is not the Steam build this port supports (build 8358165). Use the files from your own Steam installation.</string>
-    <string name="status_need_steam">Game data found. Sign in with Steam to confirm your account owns Scarlet Nexus; the game only starts after that.</string>
-    <string name="status_ready_owned">Steam account %1$s owns Scarlet Nexus. Ready to play.</string>
-    <string name="status_not_owned">Steam account %1$s does not own Scarlet Nexus, so the game will not start.</string>
+    <string name="status_build_unknown">Game data found, but AtomicHeart-Win64-Shipping.exe is not the Steam build this port supports (build 24534183). Use the files from your own Steam installation.</string>
+    <string name="status_need_steam">Game data found. Sign in with Steam to confirm your account owns Atomic Heart; the game only starts after that.</string>
+    <string name="status_ready_owned">Steam account %1$s owns Atomic Heart. Ready to play.</string>
+    <string name="status_not_owned">Steam account %1$s does not own Atomic Heart, so the game will not start.</string>
     <string name="status_steam_error">Steam sign-in failed: %1$s</string>
     <string name="qr_title">Sign in with Steam</string>
-    <string name="qr_text">In the Steam mobile app, open Steam Guard, tap the QR scanner and scan this code. The app keeps only whether your account owns Scarlet Nexus (for 30 days); no password or token is stored.</string>
+    <string name="qr_text">In the Steam mobile app, open Steam Guard, tap the QR scanner and scan this code. The app keeps whether your account owns Atomic Heart (for 30 days) and, on this device only, the Steam sign-in it needs to sync your Steam Cloud saves. No password is stored.</string>
     <string name="qr_cancel">Cancel</string>
     <string name="qr_expired">The sign-in code expired. Try again.</string>
+    <!-- Steam Cloud (read-only pull, SteamCloud.java) -->
+    <string name="status_cloud_sign_in">Sign in with Steam to sync your Steam Cloud saves.</string>
+    <string name="status_cloud_connecting">Connecting to Steam Cloud…</string>
+    <string name="status_cloud_file">Steam Cloud: %1$d/%2$d %3$s</string>
+    <string name="status_cloud_done">Steam Cloud: %1$d downloaded, %2$d uploaded, %3$d already in sync (cloud last changed %4$s). Game options stay on this device.</string>
+    <string name="status_cloud_backup">Replaced saves were backed up to %1$s</string>
+    <string name="status_cloud_empty">No Atomic Heart saves in Steam Cloud or on this device yet.</string>
+    <string name="status_cloud_error">Steam Cloud: %1$s</string>
+    <!-- GPU driver picker (GpuDrivers.java) -->
+    <string name="btn_gpu_driver">GPU driver: %1$s</string>
+    <string name="gpu_title">GPU driver</string>
+    <string name="gpu_system_default">System driver (Qualcomm, default)</string>
+    <string name="gpu_installing">Installing GPU drivers (%1$d)…</string>
+    <string name="gpu_needs_api">%1$s needs Android API %2$d (this device runs %3$d).</string>
+    <string name="gpu_selected">%1$s selected for the next launch.</string>
+    <string name="gpu_import">Import .zip…</string>
+    <string name="gpu_close">Close</string>
+    <string name="gpu_remove">Remove…</string>
+    <string name="gpu_remove_title">Remove GPU driver</string>
+    <string name="gpu_not_a_zip">The file is not a driver zip.</string>
+    <string name="gpu_no_meta">The zip has no meta.json and no single Vulkan library.</string>
+    <string name="gpu_no_library">The driver library %1$s is missing from the zip.</string>
+    <string name="btn_steam_cloud_sync">Sync saves with Steam Cloud</string>
+    <string name="status_cloud_conflicts">%1$d save(s) changed both here and in the cloud: nothing was overwritten.</string>
+    <string name="cloud_conflict_title">Saves changed on both sides</string>
+    <string name="cloud_conflict_text">These saves differ between this device and Steam Cloud, and both changed since the last sync:\n\n%1$s\n\nWhich copy do you want to keep? The other one is backed up first.</string>
+    <string name="cloud_conflict_device_newer">%1$s: this device\'s copy is newer (here %2$s, cloud %3$s)</string>
+    <string name="cloud_conflict_cloud_newer">%1$s: the cloud\'s copy is newer (here %2$s, cloud %3$s)</string>
+    <string name="cloud_conflict_upload">Keep this device\'s</string>
+    <string name="cloud_conflict_download">Keep the cloud\'s</string>
+    <string name="cloud_conflict_later">Decide later</string>
+    <string name="cloud_failed_title">Steam Cloud unavailable</string>
+    <string name="cloud_failed_text">Your saves could not be synced: %1$s\n\nPlay anyway? Progress stays on this device and is uploaded after a later session.</string>
+    <string name="cloud_play_anyway">Play anyway</string>
+    <string name="section_steam">Steam</string>
+    <string name="section_performance">Performance</string>
+    <string name="section_files">Game files</string>
+    <string name="btn_rumble">Controller rumble: %1$d%%</string>
+    <string name="btn_rumble_off">Controller rumble: off</string>
 </resources>

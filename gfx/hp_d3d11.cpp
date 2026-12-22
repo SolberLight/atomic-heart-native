@@ -5,6 +5,7 @@
 // factory, and knows the handful of methods the generic forwarding cannot call:
 //   - float arguments / results (ClearDepthStencilView, Set/GetResourceMinLOD),
 //   - DXGI descriptions with WCHAR names (DXVK native: 4-byte wchar_t, Windows: 2 bytes).
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -568,10 +569,36 @@ static uint64_t mono_us() {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint64_t)t.tv_sec * 1000000ull + (uint64_t)t.tv_nsec / 1000ull;
 }
+// Frame cap from W64_FPS_CAP (set by the launcher): spaces presents evenly at 1/cap seconds. With a
+// display refresh that is a multiple of the cap (40 fps on 120 Hz) every frame stays on screen for the
+// same number of refreshes, which is what makes a cap below 60 look smooth. The schedule is kept
+// (not restarted from "now") while a frame is only a little late, so sleep wake-up latency does not
+// slowly drift the pace off the display's refresh; a frame later than a quarter interval resyncs.
+static void fps_cap_wait() {
+    static int64_t interval_us = -1;
+    if (interval_us < 0) {
+        const char* e = getenv("W64_FPS_CAP");
+        int cap = e ? atoi(e) : 0;
+        interval_us = cap >= 10 && cap <= 240 ? 1000000 / cap : 0;
+        if (interval_us) w64_log("[dxgi] frame cap %d fps", cap);
+    }
+    if (!interval_us) return;
+    static uint64_t next = 0;
+    uint64_t now = mono_us();
+    if (next && now < next) {
+        struct timespec ts = { (time_t)(next / 1000000ull), (long)(next % 1000000ull) * 1000L };
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) == EINTR) {}
+    } else if (!next || now - next > (uint64_t)interval_us / 4) {
+        next = now;
+    }
+    next += (uint64_t)interval_us;
+}
+
 extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t sync, uint32_t flags, const void* params) {
     static int sync_ovr = -2;
     if (sync_ovr == -2) { const char* e = getenv("HP_SYNC_INTERVAL"); sync_ovr = e && *e ? atoi(e) : -1; }
     if (sync_ovr >= 0) sync = (uint32_t)sync_ovr;
+    if (!(flags & DXGI_PRESENT_TEST)) fps_cap_wait();
     int st = stutter_on();
     uint64_t pt0 = st ? mono_us() : 0;
     hp_wsi_present_begin();
