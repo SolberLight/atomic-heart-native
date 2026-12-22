@@ -555,7 +555,11 @@ static int stutter_on() {
     if (on < 0) on = getenv("HP_STUTTER") && atoi(getenv("HP_STUTTER")) != 0 ? 1 : 0;
     return on;
 }
+/* Every pipeline DXVK compiles, for the launcher's on-screen compile indicator (GameActivity). */
+static std::atomic<uint64_t> g_pipe_total{0};
+extern "C" uint64_t hp_pipeline_compiles(void) { return g_pipe_total.load(std::memory_order_relaxed); }
 extern "C" void hp_stutter_add_pipe(int is_compute, uint64_t us) {
+    g_pipe_total.fetch_add(1, std::memory_order_relaxed);
     if (!stutter_on()) return;
     if (is_compute) { g_st_cp_n.fetch_add(1, std::memory_order_relaxed); g_st_cp_us.fetch_add(us, std::memory_order_relaxed); }
     else            { g_st_gp_n.fetch_add(1, std::memory_order_relaxed); g_st_gp_us.fetch_add(us, std::memory_order_relaxed); }

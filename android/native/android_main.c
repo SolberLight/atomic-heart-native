@@ -268,6 +268,26 @@ static void *tap_thread(void *arg)
     return NULL;
 }
 
+/* Compile counters for the on-screen compile indicator (CompileIndicator.java polls them a few times a
+ * second): functions the JIT has compiled this session, and pipelines DXVK has compiled. Weak, so a
+ * build without the lazy JIT reports 0. */
+extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out) __attribute__((weak));
+extern uint64_t hp_pipeline_compiles(void) __attribute__((weak));
+
+JNIEXPORT jlong JNICALL Java_dev_ahport_atomicheart_GameActivity_nativeJitCompiles(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    uint64_t n = 0;
+    if (w64_jit_stats) w64_jit_stats(&n, NULL);
+    return (jlong)n;
+}
+
+JNIEXPORT jlong JNICALL Java_dev_ahport_atomicheart_GameActivity_nativePipelineCompiles(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    return hp_pipeline_compiles ? (jlong)hp_pipeline_compiles() : 0;
+}
+
 JNIEXPORT void JNICALL Java_dev_ahport_atomicheart_GameActivity_nativeTap(JNIEnv *env, jclass cls, jfloat x, jfloat y)
 {
     (void)env; (void)cls;

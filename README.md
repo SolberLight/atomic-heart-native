@@ -8,7 +8,7 @@ built on [The Cabin Factory for Android](https://github.com/zwaetschge/the-cabin
 a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK Native over Vulkan, and an
 SDL3 launcher.
 
-> **Status (v0.0.1): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
+> **Status (v0.0.2): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
 > Android 13) with the in-game Low preset and the Balemuni Apex v2 (Turnip) driver. The main menu, the Steam Cloud
 > save, the opening areas, audio, controller input and rumble all work.
 >
@@ -81,6 +81,7 @@ both on the device and in the cloud since the last sync, the launcher asks which
 | **GPU driver** | Picks the Vulkan driver: the system driver, or an adrenotools package (`meta.json` plus the driver `.so`). Copy packages into `Android/data/dev.ahport.atomicheart/files/gpu_drivers/`, or import a ZIP from the menu. No driver ships in the APK. |
 | **Render resolution** | 1280×720, 1600×900, or the screen's native size. The game's menus and HUD scale with it. |
 | **Frame cap** | Leave it to the game, or cap at 30 or 40 fps. The port spaces frames evenly. A 40 fps cap asks for a 120 Hz display mode, which Android only grants when the system refresh-rate setting allows 120 Hz. |
+| **Compile indicator** | A small spinner in the bottom-left corner. A cream ring means the JIT is compiling game code it hasn't run before; a red ring means DXVK is compiling new shaders. It tells you whether a hitch comes from compiling. Both results are cached, so a second visit to an area is smoother. On by default. |
 | **Controller rumble** | Strength of the game's rumble on the controller's own motors (this covers built-in controls such as the AYN Thor/Odin): off, or 50–200%. |
 
 ## Building from source

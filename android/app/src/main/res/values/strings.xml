@@ -103,4 +103,6 @@ Saves and caches: %3$s</string>
     <string name="section_files">Game files</string>
     <string name="btn_rumble">Controller rumble: %1$d%%</string>
     <string name="btn_rumble_off">Controller rumble: off</string>
+    <string name="btn_compile_hud_on">Compile indicator: on (bottom-left spinner; cream = game code, red = shaders)</string>
+    <string name="btn_compile_hud_off">Compile indicator: off</string>
 </resources>

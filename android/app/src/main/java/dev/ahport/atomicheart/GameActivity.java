@@ -32,12 +32,27 @@ public class GameActivity extends SDLActivity {
     static native void nativeSetPad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
     static native void nativeTap(float x, float y);
     static native void nativeLook(float dx, float dy);
+    static native long nativeJitCompiles();
+    static native long nativePipelineCompiles();
+
+    /** Bottom-left spinner while the JIT or DXVK compiles (Launcher's "Compile indicator" setting). */
+    private CompileIndicator compiling;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (mSurface == null) return;
         if (mLayout != null)
             mLayout.addView(new PadView(this), new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (mLayout != null && Launcher.compileIndicator(this)) {
+            compiling = new CompileIndicator(this);
+            int size = Math.round(26 * getResources().getDisplayMetrics().density);
+            int margin = Math.round(10 * getResources().getDisplayMetrics().density);
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(size, size);
+            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+            lp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            lp.setMargins(margin, 0, 0, margin);
+            mLayout.addView(compiling, lp);
+        }
         // Vulkan driver picked in the launcher (GpuDrivers); "0" keeps android_main.c from auto-picking files/driver/.
         String drv = GpuDrivers.libraryForLaunch(this);
         nativeSetenv("SN_VK_DRIVER", "0");
@@ -69,6 +84,16 @@ public class GameActivity extends SDLActivity {
      * (120 Hz for 40 fps), so every frame is shown for the same number of refreshes. Android only
      * grants it within the system's own refresh-rate setting (see highRefreshAllowed).
      */
+    @Override protected void onResume() {
+        super.onResume();
+        if (compiling != null) compiling.start();
+    }
+
+    @Override protected void onPause() {
+        if (compiling != null) compiling.stop();
+        super.onPause();
+    }
+
     private void requestRefreshFor(int cap) {
         Display d = getWindowManager().getDefaultDisplay();
         Display.Mode cur = d.getMode(), best = null;

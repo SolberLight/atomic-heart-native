@@ -103,4 +103,6 @@ Spielstände und Caches: %3$s</string>
     <string name="section_files">Spieldateien</string>
     <string name="btn_rumble">Controller-Vibration: %1$d%%</string>
     <string name="btn_rumble_off">Controller-Vibration: aus</string>
+    <string name="btn_compile_hud_on">Kompilier-Anzeige: an (Kreisel unten links; hell = Spielcode, rot = Shader)</string>
+    <string name="btn_compile_hud_off">Kompilier-Anzeige: aus</string>
 </resources>

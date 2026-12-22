@@ -51,6 +51,13 @@ public class Launcher extends Activity {
         return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_RUMBLE, 100);
     }
 
+    /** Show the bottom-left spinner while the JIT or the shader compiler works (on by default). */
+    static final String PREF_COMPILE_HUD = "compile_indicator";
+
+    static boolean compileIndicator(android.content.Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_COMPILE_HUD, true);
+    }
+
     static int fpsCap(android.content.Context c) {
         return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_FPS_CAP, 0);
     }
@@ -358,6 +365,14 @@ public class Launcher extends Activity {
         });
         showRumble.run();
         addTo(perf, rumbleBtn);
+        Button hudBtn = button(0, false);
+        Runnable showHud = () -> hudBtn.setText(compileIndicator(this) ? R.string.btn_compile_hud_on : R.string.btn_compile_hud_off);
+        hudBtn.setOnClickListener(v -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_COMPILE_HUD, !compileIndicator(this)).commit();
+            showHud.run();
+        });
+        showHud.run();
+        addTo(perf, hudBtn);
 
         LinearLayout files = card(right, R.string.section_files, true);
         LinearLayout pick = new LinearLayout(this);
@@ -482,13 +497,14 @@ public class Launcher extends Activity {
         }
         steamBtn.setVisibility(View.VISIBLE);
         cloudBtn.setVisibility(View.VISIBLE);
+        // A cloud sync that is running keeps the status line for its progress and result.
         if (SteamOwnership.verified(this)) {
             steamBtn.setText(R.string.btn_steam_sign_in_again);
-            status.setText(getString(R.string.status_ready_owned, SteamOwnership.account(this)));
+            if (!syncing) status.setText(getString(R.string.status_ready_owned, SteamOwnership.account(this)));
             play.setEnabled(true);
         } else {
             steamBtn.setText(R.string.btn_steam_sign_in);
-            status.setText(R.string.status_need_steam);
+            if (!syncing) status.setText(R.string.status_need_steam);
         }
     }
 
