@@ -11,7 +11,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* ---- exact C ABI matching jit/src/cpu.rs ---- */
 #define SE_OK 0
@@ -214,6 +218,76 @@ static int32_t w64_jit_eh_call(SeCpu *sc, uint64_t func_va, SeNtFn64 func)
 
 static int g_jit_ready;
 
+/* ---- background precompiler (W64_JIT_PRECOMPILE=<threads>, 0 = off) ----
+ * Compiles every function in the images' .pdata into the disk cache while the game runs, so code
+ * the game reaches later loads from disk (microseconds) instead of being compiled on the thread
+ * that needs it (milliseconds - the JIT stutter in new areas). The threads are named w64-bg-*:
+ * the thread placer (core.c) keeps them on the efficiency cores, and they run at low priority. */
+extern uint64_t w64_jit_precompile_prepare(void);
+extern void w64_jit_precompile_worker(void);
+extern void w64_jit_precompile_stats(uint64_t *done, uint64_t *total, uint64_t *compiled, uint64_t *failed,
+                                     uint64_t *on_disk, uint64_t *disk_loads);
+#ifndef W64_JIT_PRECOMPILE_DEFAULT
+#define W64_JIT_PRECOMPILE_DEFAULT 3
+#endif
+static int g_pre_running;
+static void *precompile_thread(void *arg)
+{
+    setpriority(PRIO_PROCESS, 0, 10);
+    w64_jit_precompile_worker();
+    if (__atomic_sub_fetch(&g_pre_running, 1, __ATOMIC_RELAXED) == 0) {
+        uint64_t done, total, comp, fail, disk, loads;
+        w64_jit_precompile_stats(&done, &total, &comp, &fail, &disk, &loads);
+        w64_log("[jit] precompile finished in %.0f s: %llu functions, %llu newly compiled, %llu not compilable",
+                (double)(w64_now_ns() - (uint64_t)(uintptr_t)arg) / 1e9, (unsigned long long)total,
+                (unsigned long long)comp, (unsigned long long)fail);
+    }
+    return NULL;
+}
+static void *precompile_monitor(void *arg)
+{
+    (void)arg;
+    uint64_t t0 = w64_now_ns(), last = 0;
+    for (;;) {
+        sleep(30);
+        uint64_t done, total, comp, fail, disk, loads;
+        w64_jit_precompile_stats(&done, &total, &comp, &fail, &disk, &loads);
+        double mins = (double)(w64_now_ns() - t0) / 6e10;
+        w64_log("[jit] precompile %llu/%llu (%.0f%%), %llu compiled (%.0f/min), %llu not compilable; "
+                "%llu waiting on disk, %llu loaded from disk this session",
+                (unsigned long long)done, (unsigned long long)total, total ? 100.0 * (double)done / (double)total : 100.0,
+                (unsigned long long)comp, mins > 0 ? (double)(comp - last) / 0.5 : 0.0, (unsigned long long)fail,
+                (unsigned long long)disk, (unsigned long long)loads);
+        last = comp;
+        if (!__atomic_load_n(&g_pre_running, __ATOMIC_RELAXED)) {
+            /* keep reporting disk loads now and then: they show the precompile paying off */
+            sleep(270);
+        }
+    }
+    return NULL;
+}
+static void precompile_start(void)
+{
+    const char *e = getenv("W64_JIT_PRECOMPILE");
+    int n = e && *e ? atoi(e) : W64_JIT_PRECOMPILE_DEFAULT;
+    if (n <= 0) { w64_log("[jit] precompile off (W64_JIT_PRECOMPILE=0)"); return; }
+    if (n > 6) n = 6;
+    uint64_t total = w64_jit_precompile_prepare();
+    w64_log("[jit] precompile: %llu functions in the images, %d background threads", (unsigned long long)total, n);
+    uint64_t t0 = w64_now_ns();
+    g_pre_running = n;
+    for (int i = 0; i < n; i++) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, precompile_thread, (void *)(uintptr_t)t0) != 0) { __atomic_sub_fetch(&g_pre_running, 1, __ATOMIC_RELAXED); continue; }
+        char name[16];
+        snprintf(name, sizeof name, "w64-bg-jit%d", i);
+        pthread_setname_np(t, name);
+        pthread_detach(t);
+    }
+    pthread_t m;
+    if (pthread_create(&m, NULL, precompile_monitor, NULL) == 0) { pthread_setname_np(m, "w64-bg-jitmon"); pthread_detach(m); }
+}
+
 int w64_jit_setup(const char *userdir)
 {
     if (g_nmods <= 0) return -1;
@@ -246,6 +320,7 @@ int w64_jit_setup(const char *userdir)
                 (unsigned long long)over);
     }
     g_jit_ready = 1;
+    precompile_start();
     return 0;
 }
 

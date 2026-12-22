@@ -79,6 +79,9 @@ Saves and caches: %3$s</string>
     <string name="gpu_installing">Installing GPU drivers (%1$d)…</string>
     <string name="gpu_needs_api">%1$s needs Android API %2$d (this device runs %3$d).</string>
     <string name="gpu_selected">%1$s selected for the next launch.</string>
+    <string name="gpu_unsupported_title">GPU driver not supported</string>
+    <string name="gpu_unsupported_text">The game stopped at start-up: DXVK found no Vulkan driver it can use.\n\nSelected driver: %1$s\n%2$s\nThis version needs Vulkan 1.3 with VK_KHR_maintenance5 and VK_KHR_pipeline_library. Older system drivers and some custom Turnip builds (such as Balemuni Apex v2) lack them; a recent Mesa Turnip such as Mainline Turnip v32 works.</string>
+    <string name="gpu_unsupported_pick">Choose driver</string>
     <string name="gpu_import">Import .zip…</string>
     <string name="gpu_close">Close</string>
     <string name="gpu_remove">Remove…</string>

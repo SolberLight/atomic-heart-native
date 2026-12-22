@@ -910,7 +910,12 @@ static long long task_cpu(int ktid, char *comm, size_t csz)
 #include <sys/system_properties.h>
 #endif
 #define PIN_MAX 512
-enum { PIN_ALL, PIN_FAST, PIN_MID, PIN_REST };
+enum { PIN_ALL, PIN_FAST, PIN_MID, PIN_REST, PIN_BG };
+/* Background helper threads (named w64-bg-*, e.g. the JIT precompiler) are busy by design: they must
+ * never win the fast or mid cores from the game, so they get the slowest cluster only. */
+/* background work that nothing waits for: the JIT precompiler, DXVK 2's low-priority compiler
+ * workers (optimized pipelines that replace already working linked ones) */
+static int pin_is_bg(const char *comm) { return strncmp(comm, "w64-bg", 6) == 0 || strcmp(comm, "dxvk-shader-l") == 0; }
 static long cpu_max_khz(int cpu)
 {
     char p[96];
@@ -964,13 +969,15 @@ static void *placer(void *arg)
     long f1 = 0, f2 = 0;
     for (int i = 0; i < ncpu; i++) { fr[i] = cpu_max_khz(i); if (fr[i] > f1) f1 = fr[i]; }
     for (int i = 0; i < ncpu; i++) if (fr[i] < f1 && fr[i] > f2) f2 = fr[i];
-    cpu_set_t set[4];
-    for (int k = 0; k < 4; k++) CPU_ZERO(&set[k]);
+    cpu_set_t set[5];
+    for (int k = 0; k < 5; k++) CPU_ZERO(&set[k]);
     for (int i = 0; i < ncpu; i++) {
         CPU_SET(i, &set[PIN_ALL]);
         CPU_SET(i, fr[i] == f1 ? &set[PIN_FAST] : &set[PIN_REST]);
         if (fr[i] == f2) CPU_SET(i, &set[PIN_MID]);
+        if (fr[i] < f2) CPU_SET(i, &set[PIN_BG]);
     }
+    if (!CPU_COUNT(&set[PIN_BG])) set[PIN_BG] = set[PIN_REST];
     int nfast = CPU_COUNT(&set[PIN_FAST]);
     if (!f1 || !f2 || nfast * 2 > ncpu) {
         w64_log("[pin] no separate fast cores (%d cpus, top %ld kHz): thread placement off", ncpu, f1);
@@ -1045,6 +1052,7 @@ static void *placer(void *arg)
             for (int i = 0; i < nth; i++) {
                 int held = 0;
                 for (int h = 0; h < nhold && !held; h++) held = hold[h] == th[i].tid;
+                if (pin_is_bg(th[i].comm)) continue;
                 if (!held && (best < 0 || th[i].use > th[best].use)) best = i;
             }
             if (best < 0 || th[best].use < 50.0) { chal_n = 0; break; }
@@ -1105,6 +1113,7 @@ static void *placer(void *arg)
             int held = 0;
             for (int h = 0; h < nhold && !held; h++) held = hold[h] == th[i].tid;
             if (!enabled) { th[i].cls = PIN_ALL; continue; }
+            if (pin_is_bg(th[i].comm)) { th[i].cls = PIN_BG; continue; }
             th[i].cls = held ? (fast_on ? PIN_FAST : PIN_MID) : (nhold && fast_on) ? PIN_REST : PIN_ALL;
             if (held || th[i].use < 40.0) continue;
             if (m[0] < 0 || th[i].use > th[m[0]].use) { m[1] = m[0]; m[0] = i; }

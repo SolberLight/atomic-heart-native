@@ -35,6 +35,8 @@ void w64_xinput_set(int idx, int connected, uint16_t buttons, uint8_t lt, uint8_
 void w64_shutdown(int code)
 {
     w64_log("[android] exit %d", code);
+    /* the game quits without destroying its D3D11 device: keep the pipelines compiled since the last save */
+    if (hp_dxvk_save_pipeline_cache) hp_dxvk_save_pipeline_cache();
     _exit(code);
 }
 

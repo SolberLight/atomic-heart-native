@@ -11,11 +11,12 @@ SDK=${ANDROID_SDK:-/sdk}
 NDK=$SDK/ndk/27.3.13750724
 CMAKE=$SDK/cmake/3.31.6/bin/cmake
 BD=$ROOT/build/android-lazy
+[ "${HP_DXVK_MAJOR:-1}" = 2 ] && BD=$ROOT/build/android-lazy-dxvk2   # its own CMake cache
 mkdir -p "$BD"
 $CMAKE -S "$ROOT/android/native" -B "$BD" -G Ninja -DCMAKE_MAKE_PROGRAM="$SDK/cmake/3.31.6/bin/ninja" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
   -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_FLAGS="$ARCH_FLAGS" -DCMAKE_CXX_FLAGS="$ARCH_FLAGS" -DCMAKE_ASM_FLAGS="$ARCH_FLAGS" -DW64_LAZY_JIT=ON > "$BD.cmake.log" 2>&1 || { tail -30 "$BD.cmake.log"; exit 1; }
+  -DCMAKE_C_FLAGS="$ARCH_FLAGS" -DCMAKE_CXX_FLAGS="$ARCH_FLAGS" -DCMAKE_ASM_FLAGS="$ARCH_FLAGS" -DW64_LAZY_JIT=ON -DHP_DXVK_MAJOR="${HP_DXVK_MAJOR:-1}" > "$BD.cmake.log" 2>&1 || { tail -30 "$BD.cmake.log"; exit 1; }
 if [ $# -gt 0 ]; then "$SDK/cmake/3.31.6/bin/ninja" -C "$BD" -j"${JOBS:-14}" "$@"; exit $?; fi
 "$SDK/cmake/3.31.6/bin/ninja" -C "$BD" -j"${JOBS:-14}"
 J="$ROOT/android/app/src/main/jniLibs/arm64-v8a"

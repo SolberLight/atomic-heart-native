@@ -431,6 +431,7 @@ public class Launcher extends Activity {
         if (play != null && importer == null) refresh();
         if (gameLaunched && !gameRunning()) {
             gameLaunched = false;
+            explainDriverFailure();
             syncCloudSaves(false, null);   // the session ended: upload its saves, as Steam does on exit
         } else if (!gameLaunched && cloudToken() != null && !syncing) {
             // Any other return to the launcher (a fresh start, or after the game crashed or was killed while
@@ -440,6 +441,38 @@ public class Launcher extends Activity {
                 if (!gameRunning() && CloudSync.deviceChangedSinceSync(user)) ui.post(() -> syncCloudSaves(false, null));
             }, "cloud-check").start();
         }
+    }
+
+    /**
+     * The session that just ended stopped at start-up because DXVK found no Vulkan driver it can use
+     * (runtime.log has "No adapters found"): say which features the selected driver lacks and offer the
+     * driver menu, instead of leaving the player back at the launcher with no explanation.
+     */
+    private void explainDriverFailure() {
+        File log = new File(userDir(this), "runtime.log");
+        new Thread(() -> {
+            StringBuilder why = new StringBuilder();
+            boolean failed = false;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(log))) {
+                String l;
+                for (int n = 0; (l = r.readLine()) != null && n < 5000; n++) {
+                    int i = l.indexOf("Skipping: ");
+                    if (i >= 0) why.append("• ").append(l.substring(i + 10).trim()).append('\n');
+                    if (l.contains("No adapters found")) { failed = true; break; }
+                }
+            } catch (java.io.IOException ignored) { }
+            if (!failed) return;
+            String reasons = why.length() == 0 ? "" : "\n" + why.toString().trim() + "\n";
+            ui.post(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.gpu_unsupported_title)
+                        .setMessage(getString(R.string.gpu_unsupported_text, GpuDrivers.summary(this), reasons))
+                        .setPositiveButton(R.string.gpu_unsupported_pick, (d, w) -> { if (driverBtn != null) driverBtn.performClick(); })
+                        .setNegativeButton(android.R.string.ok, null)
+                        .show();
+            });
+        }, "driver-check").start();
     }
 
     /** Whether the game's own process (GameActivity runs in ":game") is still alive. */

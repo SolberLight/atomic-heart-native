@@ -14,10 +14,16 @@ Building the Android APK fetches and links the following open-source third-party
 - **License**: MIT License
 - **Usage**: x86-64 instruction decoding in `jit/`.
 
+## DXVK 2.7.1
+- **Project**: <https://github.com/doitsujin/dxvk>, with its submodules Vulkan-Headers (Apache-2.0 / MIT),
+  SPIRV-Headers (MIT) and mingw-directx-headers (public domain / MinGW-w64 license)
+- **License**: zlib/libpng License
+- **Usage**: Direct3D 11 & DXGI translation layer over Vulkan (Android WSI and patches in `gfx/dxvk2/`).
+
 ## DXVK Native 1.9.2b
 - **Project**: <https://github.com/Joshua-Ashton/dxvk-native> (upstream <https://github.com/doitsujin/dxvk>)
 - **License**: zlib/libpng License
-- **Usage**: Direct3D 11 & DXGI translation layer over Vulkan (with Android WSI in `gfx/dxvk/`).
+- **Usage**: the same role, only in builds made with `DXVK_MAJOR=1` (Android WSI in `gfx/dxvk/`).
 
 ## SDL3 (3.2.12)
 - **Project**: <https://github.com/libsdl-org/SDL>

@@ -5,11 +5,11 @@ An unofficial, work-in-progress compatibility port that runs the PC release of *
 
 It is a fork of [Scarlet Nexus Port for Android](https://github.com/SolberLight/scarlet-nexus-android), itself
 built on [The Cabin Factory for Android](https://github.com/zwaetschge/the-cabin-factory-android) (MIT). It uses
-a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK Native over Vulkan, and an
-SDL3 launcher.
+a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK 2.7 over Vulkan (with graphics
+pipeline libraries), and an SDL3 launcher.
 
-> **Status (v0.0.5): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
-> Android 13) with the in-game Low preset and the Balemuni Apex v2 (Turnip) driver. The main menu, the Steam Cloud
+> **Status (v0.0.6): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
+> Android 13) with the in-game Low preset and the Mainline Turnip v32 (Mesa) driver. The main menu, the Steam Cloud
 > save, the opening areas, audio, controller input and rumble all work.
 >
 > | Render size | Frame rate (indoor scene) | Limit |
@@ -55,7 +55,10 @@ both on the device and in the cloud since the last sync, the launcher asks which
 
 ## Requirements
 
-- Android 10+ (`minSdk 29`), `arm64-v8a`, Vulkan 1.1+. 12 GB RAM or more recommended.
+- Android 10+ (`minSdk 29`), `arm64-v8a`. 12 GB RAM or more recommended.
+- A Vulkan 1.3 driver with `VK_KHR_maintenance5` and `VK_KHR_pipeline_library`, which DXVK 2.7 requires. On Adreno,
+  a recent Mesa Turnip such as Mainline Turnip v32 works. The Thor's Qualcomm system driver (1.3.128) and Balemuni
+  Apex v2 lack them. If the selected driver can't run the game, the launcher says which features are missing.
 - An ARMv8.2-A CPU with LSE atomics, RCpc, dot product and FP16: Snapdragon 8 Gen 1 or newer recommended. The
   launcher checks `/proc/cpuinfo` and won't start the game on older CPUs.
 - Your own Steam installation of *Atomic Heart* (about 157 GB), containing:
@@ -70,15 +73,17 @@ both on the device and in the cloud since the last sync, the launcher asks which
    - move or copy the folder to `Android/data/dev.ahport.atomicheart/files/game/` (internal storage or SD card).
      On the same SD card, a move is instant.
 3. Tap **Sign in with Steam** and scan the QR code with the Steam mobile app.
-4. Tap **Play**. The first launch compiles the game's functions on the device and caches them
-   (`files/user/jit_cache/`, about 260 MB). Expect a black screen for a few minutes, then short hitches the first
-   time each area runs. Later launches load the cache and start quickly.
+4. Tap **Play**. The first launch compiles the game's functions on the device and caches them in
+   `files/user/jit_cache/`. Expect a black screen for a few minutes. While you play, three low-priority threads
+   compile the rest of the game's code (about 8 minutes on the Thor), so areas you haven't visited yet don't
+   hitch on the JIT; the cache then holds about 700 MB. Shaders are cached in `files/user/dxvk2_pipeline.cache`.
+   Later launches load both caches and start quickly.
 
 ## Launcher settings
 
 | Setting | What it does |
 |---|---|
-| **GPU driver** | Picks the Vulkan driver: the system driver, or an adrenotools package (`meta.json` plus the driver `.so`). Copy packages into `Android/data/dev.ahport.atomicheart/files/gpu_drivers/`, or import a ZIP from the menu. No driver ships in the APK. |
+| **GPU driver** | Picks the Vulkan driver: the system driver, or an adrenotools package (`meta.json` plus the driver `.so`). Copy packages into `Android/data/dev.ahport.atomicheart/files/gpu_drivers/`, or import a ZIP from the menu. No driver ships in the APK. The driver needs the Vulkan features listed under Requirements. |
 | **Render resolution** | 1280×720, 1600×900, or the screen's native size. The game's menus and HUD scale with it. |
 | **Frame cap** | Leave it to the game, or cap at 30 or 40 fps. The port spaces frames evenly. A 40 fps cap asks for a 120 Hz display mode, which Android only grants when the system refresh-rate setting allows 120 Hz. |
 | **Compile indicator** | A small spinner in the bottom-left corner. A cream ring means the JIT is compiling game code it hasn't run before; a red ring means DXVK is compiling new shaders. It tells you whether a hitch comes from compiling. Both results are cached, so a second visit to an area is smoother. On by default. |
@@ -109,6 +114,9 @@ at most):
 |---|---|
 | `HP_STUTTER=1` | Frame-time summaries every 150 frames, plus each slow frame with its pipeline compiles. |
 | `W64_PROF=1` | Sampling profiler: every 20 s, the busiest threads with their hottest game functions. |
+| `W64_JIT_PRECOMPILE=0` | No background precompile. A number sets its thread count (default 3). |
+| `HP_DXVK_COMPILER_THREADS=4` | DXVK's shader compiler threads (default 6). |
+| `HP_DXVK_LOG=2` | Lowest DXVK log level written to `runtime.log`: 1 debug, 2 info, 3 warnings (default). |
 | `W64_PIN=0` | No thread placement. By default the busiest thread is pinned to the fastest cores. |
 | `W64_FILES=1` | Logs every file lookup to `files/user/files.log`. |
 | `W64_FPS_CAP=40` | Frame cap at present time (the launcher's Frame cap sets this). |
@@ -120,7 +128,7 @@ at most):
 ## License & credits
 
 MIT (see [LICENSE](LICENSE)). The upstream runtime, JIT and launcher are by zwaetschge, and the Scarlet Nexus
-port by SolberLight. Third-party components (Cranelift, iced-x86, DXVK Native, SDL3, libadrenotools) are listed in
+port by SolberLight. Third-party components (Cranelift, iced-x86, DXVK, SDL3, libadrenotools) are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The app icon is original artwork for this port.
 *Atomic Heart* is a trademark of Mundfish; this project is not affiliated with or endorsed by Mundfish or its
 publishers.

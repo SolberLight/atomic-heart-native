@@ -548,21 +548,29 @@ extern "C" int32_t hp_dxgi_create_factory(uint32_t flags, const void* riid, void
 // (DXGI_STATUS_OCCLUDED, no swap chain): on Windows it is signalled for every Present, and Unity
 // waits on it before each frame.
 extern "C" unsigned long hp_present_count(void) { return __atomic_load_n(&g_frame, __ATOMIC_RELAXED); }
-static std::atomic<uint32_t> g_st_gp_n{0}, g_st_cp_n{0}, g_st_sp_n{0};
-static std::atomic<uint64_t> g_st_gp_us{0}, g_st_cp_us{0}, g_st_sp_us{0};
+static std::atomic<uint32_t> g_st_gp_n{0}, g_st_cp_n{0}, g_st_sp_n{0}, g_st_bg_n{0}, g_st_lk_n{0};
+static std::atomic<uint64_t> g_st_gp_us{0}, g_st_cp_us{0}, g_st_sp_us{0}, g_st_lk_us{0};
 static int stutter_on() {
     static int on = -1;
     if (on < 0) on = getenv("HP_STUTTER") && atoi(getenv("HP_STUTTER")) != 0 ? 1 : 0;
     return on;
 }
-/* Every pipeline DXVK compiles, for the launcher's on-screen compile indicator (GameActivity). */
+/* Pipeline compiles, for the launcher's on-screen compile indicator (GameActivity). kind (DXVK hooks):
+ *   0 graphics, 1 compute: compiled where the frame may wait for it (DXVK 1.9: every compile),
+ *   2 (DXVK 2): compiled by a background compiler worker - the frame does not wait,
+ *   3 (DXVK 2): pipeline link / small fixed-function library - fast, not a compile.
+ * The indicator counts kinds 0 and 1. */
 static std::atomic<uint64_t> g_pipe_total{0};
 extern "C" uint64_t hp_pipeline_compiles(void) { return g_pipe_total.load(std::memory_order_relaxed); }
-extern "C" void hp_stutter_add_pipe(int is_compute, uint64_t us) {
-    g_pipe_total.fetch_add(1, std::memory_order_relaxed);
+extern "C" void hp_stutter_add_pipe(int kind, uint64_t us) {
+    if (kind <= 1) g_pipe_total.fetch_add(1, std::memory_order_relaxed);
     if (!stutter_on()) return;
-    if (is_compute) { g_st_cp_n.fetch_add(1, std::memory_order_relaxed); g_st_cp_us.fetch_add(us, std::memory_order_relaxed); }
-    else            { g_st_gp_n.fetch_add(1, std::memory_order_relaxed); g_st_gp_us.fetch_add(us, std::memory_order_relaxed); }
+    switch (kind) {
+    case 0: g_st_gp_n.fetch_add(1, std::memory_order_relaxed); g_st_gp_us.fetch_add(us, std::memory_order_relaxed); break;
+    case 1: g_st_cp_n.fetch_add(1, std::memory_order_relaxed); g_st_cp_us.fetch_add(us, std::memory_order_relaxed); break;
+    case 2: g_st_bg_n.fetch_add(1, std::memory_order_relaxed); break;
+    default: g_st_lk_n.fetch_add(1, std::memory_order_relaxed); g_st_lk_us.fetch_add(us, std::memory_order_relaxed); break;
+    }
 }
 extern "C" void hp_stutter_add_susp(uint64_t us) {
     if (!stutter_on()) return;
@@ -620,15 +628,19 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
         static uint64_t prev_t = 0;
         static float dts[150];
         static int dti = 0;
-        static uint32_t bkt[6], w_gp_n, w_cp_n, w_sp_n;
-        static uint64_t w_gp_us, w_cp_us, w_sp_us;
+        static uint32_t bkt[6], w_gp_n, w_cp_n, w_sp_n, w_bg_n, w_lk_n;
+        static uint64_t w_gp_us, w_cp_us, w_sp_us, w_lk_us;
         uint32_t gp_n = g_st_gp_n.exchange(0, std::memory_order_relaxed);
         uint64_t gp_us = g_st_gp_us.exchange(0, std::memory_order_relaxed);
         uint32_t cp_n = g_st_cp_n.exchange(0, std::memory_order_relaxed);
         uint64_t cp_us = g_st_cp_us.exchange(0, std::memory_order_relaxed);
         uint32_t sp_n = g_st_sp_n.exchange(0, std::memory_order_relaxed);
         uint64_t sp_us = g_st_sp_us.exchange(0, std::memory_order_relaxed);
+        uint32_t bg_n = g_st_bg_n.exchange(0, std::memory_order_relaxed);
+        uint32_t lk_n = g_st_lk_n.exchange(0, std::memory_order_relaxed);
+        uint64_t lk_us = g_st_lk_us.exchange(0, std::memory_order_relaxed);
         w_gp_n += gp_n; w_gp_us += gp_us; w_cp_n += cp_n; w_cp_us += cp_us; w_sp_n += sp_n; w_sp_us += sp_us;
+        w_bg_n += bg_n; w_lk_n += lk_n; w_lk_us += lk_us;
         if (prev_t) {
             float dt = (float)(pt1 - prev_t) / 1000.0f;
             float pr = (float)(pt1 - pt0) / 1000.0f;
@@ -637,17 +649,17 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
             if (dt >= 45.0f) {
                 static int spk = 0;
                 if (spk++ < 120)
-                    w64_log("[spike] f%lu dt=%.1fms pres=%.1fms sync=%u | gp=%u(%.1fms) cp=%u(%.1fms) susp=%u(%.1fms)",
-                            n, dt, pr, sync, gp_n, gp_us / 1000.0, cp_n, cp_us / 1000.0, sp_n, sp_us / 1000.0);
+                    w64_log("[spike] f%lu dt=%.1fms pres=%.1fms sync=%u | gp=%u(%.1fms) cp=%u(%.1fms) link=%u(%.1fms) bg=%u susp=%u(%.1fms)",
+                            n, dt, pr, sync, gp_n, gp_us / 1000.0, cp_n, cp_us / 1000.0, lk_n, lk_us / 1000.0, bg_n, sp_n, sp_us / 1000.0);
             }
             dts[dti++] = dt;
             if (dti == 150) {
                 std::sort(dts, dts + 150);
-                w64_log("[stutter] 150f sync=%u p50=%.1f p95=%.1f p99=%.1f max=%.1f ms | <20:%u 20-30:%u 30-45:%u 45-80:%u 80-150:%u >150:%u | gp=%u(%.0fms) cp=%u(%.0fms) susp=%u(%.0fms)",
+                w64_log("[stutter] 150f sync=%u p50=%.1f p95=%.1f p99=%.1f max=%.1f ms | <20:%u 20-30:%u 30-45:%u 45-80:%u 80-150:%u >150:%u | gp=%u(%.0fms) cp=%u(%.0fms) link=%u(%.0fms) bg=%u susp=%u(%.0fms)",
                         sync, dts[75], dts[142], dts[148], dts[149], bkt[0], bkt[1], bkt[2], bkt[3], bkt[4], bkt[5],
-                        w_gp_n, w_gp_us / 1000.0, w_cp_n, w_cp_us / 1000.0, w_sp_n, w_sp_us / 1000.0);
+                        w_gp_n, w_gp_us / 1000.0, w_cp_n, w_cp_us / 1000.0, w_lk_n, w_lk_us / 1000.0, w_bg_n, w_sp_n, w_sp_us / 1000.0);
                 dti = 0; std::memset(bkt, 0, sizeof bkt);
-                w_gp_n = w_cp_n = w_sp_n = 0; w_gp_us = w_cp_us = w_sp_us = 0;
+                w_gp_n = w_cp_n = w_sp_n = w_bg_n = w_lk_n = 0; w_gp_us = w_cp_us = w_sp_us = w_lk_us = 0;
             }
         }
         prev_t = pt1;

@@ -8,9 +8,10 @@
 #   tools/thor.sh env 'K=V;K2=V2'    debug environment for the next run (empty string clears it)
 #   tools/thor.sh log [dest]         pull runtime.log (and files.log if present)
 #   tools/thor.sh logcat             follow the app's logcat
-# ADB_SERIAL selects the device; SD_ROOT the SD card volume (default: the first /storage/XXXX-XXXX).
+# ADB_SERIAL selects the device; SD_ROOT the SD card volume (default: the first /storage/XXXX-XXXX);
+# PKG the app's package (default dev.ahport.atomicheart).
 set -e
-PKG=dev.ahport.atomicheart
+PKG=${PKG:-dev.ahport.atomicheart}
 ADB="adb${ADB_SERIAL:+ -s $ADB_SERIAL}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 

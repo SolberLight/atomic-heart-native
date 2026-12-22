@@ -79,6 +79,9 @@ Spielstände und Caches: %3$s</string>
     <string name="gpu_installing">GPU-Treiber werden installiert (%1$d)…</string>
     <string name="gpu_needs_api">%1$s benötigt Android-API %2$d (dieses Gerät hat %3$d).</string>
     <string name="gpu_selected">%1$s für den nächsten Start ausgewählt.</string>
+    <string name="gpu_unsupported_title">GPU-Treiber nicht unterstützt</string>
+    <string name="gpu_unsupported_text">Das Spiel wurde beim Start beendet: DXVK hat keinen nutzbaren Vulkan-Treiber gefunden.\n\nGewählter Treiber: %1$s\n%2$s\nDiese Version braucht Vulkan 1.3 mit VK_KHR_maintenance5 und VK_KHR_pipeline_library. Ältere Systemtreiber und manche Turnip-Builds (etwa Balemuni Apex v2) bieten das nicht; ein aktueller Mesa-Turnip wie Mainline Turnip v32 funktioniert.</string>
+    <string name="gpu_unsupported_pick">Treiber wählen</string>
     <string name="gpu_import">.zip importieren…</string>
     <string name="gpu_close">Schließen</string>
     <string name="gpu_remove">Entfernen…</string>

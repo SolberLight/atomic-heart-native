@@ -16,16 +16,28 @@ if [ ! -f jit/target/aarch64-linux-android/release/libcfjit.a ] || [ -n "$FORCE"
   (cd jit && cargo build --release --target aarch64-linux-android)
 fi
 
-echo "== 3/6 prepare DXVK Native D3D11 & compile built-in Vulkan shaders"
-SRC=build/dxvk-src
-if [ ! -f "$SRC/PREPARE_SHA256" ] || [ "$(cat "$SRC/PREPARE_SHA256")" != "$(sha256sum gfx/dxvk/prepare.py | cut -d' ' -f1)" ]; then
-  git config --global --add safe.directory '*' 2>/dev/null || true
-  python3 gfx/dxvk/prepare.py third_party/dxvk-native "$SRC"
-  python3 gfx/dxvk/shaders.py "$SRC"
+# DXVK_MAJOR=2 (this EXP branch's default): DXVK 2.7.1 with graphics pipeline libraries (gfx/dxvk2);
+# DXVK_MAJOR=1: DXVK native 1.9.2b (gfx/dxvk), as in the stable releases.
+DXVK_MAJOR=${DXVK_MAJOR:-2}
+echo "== 3/6 prepare DXVK $DXVK_MAJOR D3D11 & compile built-in Vulkan shaders"
+if [ "$DXVK_MAJOR" = 2 ]; then
+  SRC=build/dxvk2-src
+  WANT=$(cd gfx/dxvk2 && cat prepare.py hp_pipe.h hp_pipe.cpp | sha256sum | cut -d' ' -f1)
+  if [ ! -f "$SRC/PREPARE_SHA256" ] || [ "$(cat "$SRC/PREPARE_SHA256")" != "$WANT" ]; then
+    python3 gfx/dxvk2/prepare.py third_party/dxvk-2.7.1 "$SRC"
+    python3 gfx/dxvk2/shaders.py "$SRC"
+  fi
+else
+  SRC=build/dxvk-src
+  if [ ! -f "$SRC/PREPARE_SHA256" ] || [ "$(cat "$SRC/PREPARE_SHA256")" != "$(sha256sum gfx/dxvk/prepare.py | cut -d' ' -f1)" ]; then
+    git config --global --add safe.directory '*' 2>/dev/null || true
+    python3 gfx/dxvk/prepare.py third_party/dxvk-native "$SRC"
+    python3 gfx/dxvk/shaders.py "$SRC"
+  fi
 fi
 
 echo "== 4/6 compile native Android libraries (arm64-v8a)"
-W64_LAZY_JIT=1 sh tools/build_android_so.sh
+W64_LAZY_JIT=1 HP_DXVK_MAJOR=$DXVK_MAJOR sh tools/build_android_so.sh
 
 echo "== 5/6 generate procedural launcher icons"
 if [ ! -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png ] || [ ! -f docs/icon_512.png ]; then
