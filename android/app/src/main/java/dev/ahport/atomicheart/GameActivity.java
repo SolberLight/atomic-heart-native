@@ -75,8 +75,24 @@ public class GameActivity extends SDLActivity {
         int sh = sw == w ? h : Math.round((float) h * sw / w / 2f) * 2;
         Log.i("AtomicHeartPort", "render surface " + sw + "x" + sh + " (display " + w + "x" + h + "), frame cap " + cap);
         mSurface.setLayoutParams(new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        mSurface.getHolder().setFixedSize(sw, sh);
+        // Upscaling: the surface keeps the display's size and the present path scales the game's frames up with
+        // FSR 1 or Snapdragon GSR 1 (gfx/dxvk2/hp_upscale.cpp); without it Android stretches the smaller surface.
+        int up = Launcher.upscaler(this);
+        if (up != 0 && sw < w) {
+            mSurface.getHolder().setFixedSize(w, h);
+            nativeSetenv("HP_OUTPUT_SIZE", w + "x" + h);
+            nativeSetenv("HP_UPSCALER", up == 2 ? "sgsr" : "fsr1");
+            nativeSetenv("HP_SHARPNESS", Integer.toString(Launcher.sharpness(this)));
+        } else {
+            mSurface.getHolder().setFixedSize(sw, sh);
+        }
         nativeSetenv("W64_RENDER_SIZE", sw + "x" + sh);
+        // Frame generation (off by default): lsfg-vk with the player's own Lossless.dll (gfx/lsfg)
+        int fg = Launcher.frameGen(this);
+        if (fg >= 2 && Launcher.losslessDll(this).isFile()) {
+            nativeSetenv("HP_LSFG", Integer.toString(fg));
+            nativeSetenv("HP_LSFG_FLOW", "0.5");
+        }
     }
 
     /**

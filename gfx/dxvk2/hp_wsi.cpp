@@ -37,6 +37,9 @@ namespace {
 std::mutex g_mu;
 uint32_t g_screen_w = 1280, g_screen_h = 720;
 uint32_t g_buf_w = 0, g_buf_h = 0;
+// Output size (0: the screen size): with upscaling the surface buffers keep the display's native size
+// while the game renders at the screen size, and the present path scales up (hp_upscale.cpp).
+uint32_t g_out_w = 0, g_out_h = 0;
 HWND g_handle = nullptr;
 uintptr_t g_generation = 0x1000;
 #ifdef __ANDROID__
@@ -67,14 +70,21 @@ uint64_t hp_wsi_surface_gen(void) { return g_surface_gen.load(std::memory_order_
 
 #ifdef __ANDROID__
 // The game's screen (render size): DXGI's output modes and the window size come from it, and
-// the surface buffers are given that size.
+// the surface buffers are given that size, or the output size when one is set.
 static bool g_screen_fixed = false;
+static int32_t buf_w() { return int32_t(g_out_w ? g_out_w : g_screen_w); }
+static int32_t buf_h() { return int32_t(g_out_h ? g_out_h : g_screen_h); }
 static void hp_wsi_notify_gate(void);
 int hp_wsi_has_window(void) { std::lock_guard<std::mutex> l(g_mu); return g_window != nullptr; }
 void hp_wsi_set_screen(uint32_t w, uint32_t h) {
     std::lock_guard<std::mutex> l(g_mu);
     g_screen_w = w; g_screen_h = h; g_screen_fixed = true;
-    if (g_window) ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0);
+    if (g_window) ANativeWindow_setBuffersGeometry(g_window, buf_w(), buf_h(), 0);
+}
+void hp_wsi_set_output(uint32_t w, uint32_t h) {
+    std::lock_guard<std::mutex> l(g_mu);
+    g_out_w = w; g_out_h = h;
+    if (g_window) ANativeWindow_setBuffersGeometry(g_window, buf_w(), buf_h(), 0);
 }
 void* hp_wsi_set_window(ANativeWindow* window) {
     {
@@ -82,7 +92,7 @@ void* hp_wsi_set_window(ANativeWindow* window) {
         if (window == g_window) return g_handle;
         if (window) {
             ANativeWindow_acquire(window);
-            if (g_screen_fixed) ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h, 0);
+            if (g_screen_fixed) ANativeWindow_setBuffersGeometry(window, buf_w(), buf_h(), 0);
             else { g_screen_w = (uint32_t)ANativeWindow_getWidth(window); g_screen_h = (uint32_t)ANativeWindow_getHeight(window); }
         }
         if (g_window) ANativeWindow_release(g_window);
@@ -227,7 +237,9 @@ namespace dxvk::wsi {
     void resizeWindow(HWND window, DxvkWindowState*, uint32_t w, uint32_t h) override {
       std::lock_guard<std::mutex> l(g_mu);
 #ifdef __ANDROID__
-      if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, int32_t(w), int32_t(h), 0) == 0) { g_buf_w = w; g_buf_h = h; }
+      // with an output size the buffers stay at it; the game's window size still follows its request
+      if (g_out_w) { if (window) { g_buf_w = w; g_buf_h = h; } }
+      else if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, int32_t(w), int32_t(h), 0) == 0) { g_buf_w = w; g_buf_h = h; }
 #else
       (void)window; (void)w; (void)h;
 #endif

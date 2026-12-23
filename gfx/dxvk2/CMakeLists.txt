@@ -10,13 +10,15 @@ endif()
 # prepare.py writes the digest of prepare.py + the files it copies (tools/build.sh checks the same)
 file(READ "${DXVK_SOURCE}/PREPARE_SHA256" HAVE_SHA)
 string(STRIP "${HAVE_SHA}" HAVE_SHA)
-execute_process(COMMAND sh -c "cat prepare.py hp_pipe.h hp_pipe.cpp | sha256sum | cut -d' ' -f1"
+execute_process(COMMAND sh -c "cat prepare.py hp_pipe.h hp_pipe.cpp hp_upscale.h hp_upscale.cpp upscale/hp_fsr_easu.frag upscale/hp_fsr_rcas.frag | sha256sum | cut -d' ' -f1"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE WANT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT WANT_SHA STREQUAL HAVE_SHA)
   message(FATAL_ERROR "DXVK source is stale: rerun gfx/dxvk2/prepare.py")
 endif()
 include("${DXVK_SOURCE}/sources.cmake")
-add_library(hp_dxvk STATIC ${HP_DXVK_SOURCES} hp_wsi.cpp)
+# hp_lsfg_trans.cpp: DXBC translation for frame generation (gfx/lsfg), with this DXVK's compiler
+add_library(hp_dxvk STATIC ${HP_DXVK_SOURCES} hp_wsi.cpp hp_lsfg_trans.cpp)
+set_source_files_properties(hp_lsfg_trans.cpp PROPERTIES INCLUDE_DIRECTORIES "${DXVK_SOURCE}/src/dxvk")
 target_compile_features(hp_dxvk PUBLIC cxx_std_17)
 target_compile_definitions(hp_dxvk PUBLIC DXVK_WSI_HP NOMINMAX)
 if(ANDROID)

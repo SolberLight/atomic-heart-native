@@ -8,7 +8,7 @@ built on [The Cabin Factory for Android](https://github.com/zwaetschge/the-cabin
 a clean-room Windows runtime, an on-device x86-64 → ARM64 Cranelift lazy JIT, DXVK 2.7 over Vulkan (with graphics
 pipeline libraries), and an SDL3 launcher.
 
-> **Status (v0.0.6): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
+> **Status (v0.0.7): playable, work in progress.** It was tested on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740,
 > Android 13) with the in-game Low preset and the Mainline Turnip v32 (Mesa) driver. The main menu, the Steam Cloud
 > save, the opening areas, audio, controller input and rumble all work.
 >
@@ -84,8 +84,11 @@ both on the device and in the cloud since the last sync, the launcher asks which
 | Setting | What it does |
 |---|---|
 | **GPU driver** | Picks the Vulkan driver: the system driver, or an adrenotools package (`meta.json` plus the driver `.so`). Copy packages into `Android/data/dev.ahport.atomicheart/files/gpu_drivers/`, or import a ZIP from the menu. No driver ships in the APK. The driver needs the Vulkan features listed under Requirements. |
-| **Render resolution** | 1280×720, 1600×900, or the screen's native size. The game's menus and HUD scale with it. |
+| **Render resolution** | 50% to 83% of the screen (960×540, 1152×648, 1280×720, 1440×810, 1600×900) or its native size. The game renders at this size; its menus and HUD scale with it. |
+| **Upscaler** | How frames reach the screen's native size: AMD FSR 1 (EASU + RCAS, the default), Snapdragon Game Super Resolution 1 (one pass, lighter on Adreno), or Android's bilinear stretch. FSR 1 and Snapdragon GSR run in the present path; the surface keeps the native size. |
+| **Sharpening** | Off, low, medium (default) or high: RCAS strength for FSR 1, edge sharpness for Snapdragon GSR. |
 | **Frame cap** | Leave it to the game, or cap at 30 or 40 fps. The port spaces frames evenly. A 40 fps cap asks for a 120 Hz display mode, which Android only grants when the system refresh-rate setting allows 120 Hz. |
+| **Frame generation** | Off (default), 2× or 3×: lsfg-vk 1.0.0 generates frames in between with the shaders of your own Lossless Scaling copy. The launcher asks for its `Lossless.dll` (Steam: `steamapps/common/Lossless Scaling`) the first time; nothing of Lossless Scaling ships with the port. It adds input delay and works best from a steady 30 fps. |
 | **Compile indicator** | A small spinner in the bottom-left corner. A cream ring means the JIT is compiling game code it hasn't run before; a red ring means DXVK is compiling new shaders. It tells you whether a hitch comes from compiling. Both results are cached, so a second visit to an area is smoother. On by default. |
 | **Controller rumble** | Strength of the game's rumble on the controller's own motors (this covers built-in controls such as the AYN Thor/Odin): off, or 50–200%. |
 
@@ -117,6 +120,7 @@ at most):
 | `W64_JIT_PRECOMPILE=0` | No background precompile. A number sets its thread count (default 3). |
 | `HP_DXVK_COMPILER_THREADS=4` | DXVK's shader compiler threads (default 6). |
 | `HP_DXVK_LOG=2` | Lowest DXVK log level written to `runtime.log`: 1 debug, 2 info, 3 warnings (default). |
+| `HP_LSFG_TRACE=1` | Logs each step of frame generation's start-up and its first frames. |
 | `W64_PIN=0` | No thread placement. By default the busiest thread is pinned to the fastest cores. |
 | `W64_FILES=1` | Logs every file lookup to `files/user/files.log`. |
 | `W64_FPS_CAP=40` | Frame cap at present time (the launcher's Frame cap sets this). |
@@ -128,7 +132,7 @@ at most):
 ## License & credits
 
 MIT (see [LICENSE](LICENSE)). The upstream runtime, JIT and launcher are by zwaetschge, and the Scarlet Nexus
-port by SolberLight. Third-party components (Cranelift, iced-x86, DXVK, SDL3, libadrenotools) are listed in
+port by SolberLight. Third-party components (Cranelift, iced-x86, DXVK, SDL3, libadrenotools, lsfg-vk, FSR 1, Snapdragon GSR) are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The app icon is original artwork for this port.
 *Atomic Heart* is a trademark of Mundfish; this project is not affiliated with or endorsed by Mundfish or its
 publishers.

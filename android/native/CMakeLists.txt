@@ -22,6 +22,12 @@ add_subdirectory(${ROOT}/third_party/SDL3-3.2.12 sdl3)
 
 add_subdirectory(${ROOT}/${HP_DXVK_DIR} dxvk)
 
+# Frame generation (lsfg-vk 1.0.0, MIT) as liblsfg.so, DXVK 2 builds only (gfx/lsfg)
+if(HP_DXVK_MAJOR STREQUAL "2")
+  set(LSFG_SRC "${ROOT}/build/lsfg-src" CACHE PATH "lsfg-vk prepared by gfx/lsfg/prepare.py" FORCE)
+  add_subdirectory(${ROOT}/gfx/lsfg lsfg)
+endif()
+
 # libadrenotools (BSD-2-Clause): loads a player-supplied Vulkan driver (e.g. Mesa Turnip) if one is selected.
 add_subdirectory(${ROOT}/third_party/libadrenotools adrenotools)
 
@@ -29,6 +35,11 @@ file(GLOB RT_SOURCES CONFIGURE_DEPENDS ${ROOT}/runtime/src/*.c)
 add_library(main SHARED ${CMAKE_CURRENT_SOURCE_DIR}/android_main.c ${RT_SOURCES} ${ROOT}/runtime/include/eh64.c
     ${ROOT}/gfx/hp_d3d11.cpp)
 target_include_directories(main PRIVATE ${ROOT}/runtime/include ${ROOT}/runtime/src ${ROOT}/third_party/stb)
+if(HP_DXVK_MAJOR STREQUAL "2")
+  target_include_directories(main PRIVATE ${ROOT}/gfx/lsfg)
+  target_compile_definitions(main PRIVATE HP_LSFG=1)
+  add_dependencies(main lsfg)
+endif()
 if(W64_LAZY_JIT)
   target_compile_definitions(main PRIVATE W64_LAZY_JIT=1)
 endif()

@@ -18,6 +18,7 @@
 void *hp_wsi_set_window(ANativeWindow *window);
 int hp_wsi_has_window(void);
 void hp_wsi_set_screen(uint32_t w, uint32_t h);
+void hp_wsi_set_output(uint32_t w, uint32_t h) __attribute__((weak));   /* DXVK 2 builds */
 void hp_wsi_pause(int paused, int wait_ms);
 void hp_dxvk_save_pipeline_cache(void) __attribute__((weak));
 void w64_user32_set_screen(int w, int h);
@@ -562,6 +563,13 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     seed_ue_config(w64_userdir, g_sw, g_sh);
     w64_user32_set_screen(g_sw, g_sh);
     hp_wsi_set_screen((uint32_t)g_sw, (uint32_t)g_sh);
+    /* upscaling (launcher): the surface keeps the display's size, the present path scales the game up */
+    { const char *os = getenv("HP_OUTPUT_SIZE"); int ow = 0, oh = 0;
+      if (hp_wsi_set_output && os && sscanf(os, "%dx%d", &ow, &oh) == 2 && ow > g_sw && oh > g_sh) {
+          hp_wsi_set_output((uint32_t)ow, (uint32_t)oh);
+          w64_log("[android] output %dx%d, upscaler %s, sharpness %s", ow, oh, getenv("HP_UPSCALER") ? getenv("HP_UPSCALER") : "bilinear",
+                  getenv("HP_SHARPNESS") ? getenv("HP_SHARPNESS") : "-");
+      } }
     char scr[32];
     snprintf(scr, sizeof scr, "%dx%d", g_sw, g_sh);
     setenv("W64_SCREEN", scr, 1);

@@ -22,10 +22,14 @@ DXVK_MAJOR=${DXVK_MAJOR:-2}
 echo "== 3/6 prepare DXVK $DXVK_MAJOR D3D11 & compile built-in Vulkan shaders"
 if [ "$DXVK_MAJOR" = 2 ]; then
   SRC=build/dxvk2-src
-  WANT=$(cd gfx/dxvk2 && cat prepare.py hp_pipe.h hp_pipe.cpp | sha256sum | cut -d' ' -f1)
+  WANT=$(cd gfx/dxvk2 && cat prepare.py hp_pipe.h hp_pipe.cpp hp_upscale.h hp_upscale.cpp upscale/hp_fsr_easu.frag upscale/hp_fsr_rcas.frag | sha256sum | cut -d' ' -f1)
   if [ ! -f "$SRC/PREPARE_SHA256" ] || [ "$(cat "$SRC/PREPARE_SHA256")" != "$WANT" ]; then
     python3 gfx/dxvk2/prepare.py third_party/dxvk-2.7.1 "$SRC"
     python3 gfx/dxvk2/shaders.py "$SRC"
+  fi
+  # frame generation (lsfg-vk 1.0.0 -> liblsfg.so)
+  if [ ! -f build/lsfg-src/PREPARE_SHA256 ] || [ "$(cat build/lsfg-src/PREPARE_SHA256)" != "$(sha256sum gfx/lsfg/prepare.py | cut -d' ' -f1)" ]; then
+    python3 gfx/lsfg/prepare.py third_party/lsfg-vk-1.0.0 build/lsfg-src
   fi
 else
   SRC=build/dxvk-src

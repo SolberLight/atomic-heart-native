@@ -692,6 +692,42 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
 #include <string>
 #include <adrenotools/driver.h>
 #endif
+#ifdef HP_LSFG
+/* Frame generation (gfx/lsfg): with HP_LSFG=<frames shown per rendered frame> (2-4), liblsfg.so puts
+ * lsfg-vk's layer between DXVK and the driver, using the shaders of the player's own Lossless.dll
+ * (HP_LSFG_DLL, default <user>/Lossless.dll). HP_LSFG_FLOW: motion estimation scale (0.25-1.0),
+ * HP_LSFG_PERF=1: the lighter LSFG variant, HP_LSFG_PRESENT: VkPresentModeKHR (default FIFO). */
+#include "hp_lsfg.h"
+extern "C" int hp_lsfg_translate(const uint8_t* dxbc, size_t size, uint8_t** spirv, size_t* spirv_size);
+static void hp_lsfg_log(const char* line) { w64_log("%s", line); }
+static PFN_vkGetInstanceProcAddr hp_lsfg_wrap(PFN_vkGetInstanceProcAddr next) {
+    const char* m = getenv("HP_LSFG");
+    int mult = m && *m ? atoi(m) : 0;
+    if (mult < 2) return next;
+    std::string dll;
+    if (const char* d = getenv("HP_LSFG_DLL"); d && *d) dll = d;
+    else if (w64_userdir[0]) dll = std::string(w64_userdir) + "/Lossless.dll";
+    void* h = dlopen("liblsfg.so", RTLD_NOW | RTLD_LOCAL);
+    auto setup = h ? reinterpret_cast<hp_lsfg_setup_fn>(dlsym(h, "hp_lsfg_setup")) : nullptr;
+    if (!setup) {
+        w64_log("[lsfg] frame generation off: liblsfg.so not loaded (%s)", dlerror());
+        return next;
+    }
+    hp_lsfg_config cfg{};
+    cfg.multiplier = (uint32_t)(mult > 4 ? 4 : mult);
+    const char* f = getenv("HP_LSFG_FLOW");
+    cfg.flow_scale = f && *f ? strtof(f, nullptr) : 1.0f;
+    if (cfg.flow_scale < 0.25f || cfg.flow_scale > 1.0f) cfg.flow_scale = 1.0f;
+    const char* perf = getenv("HP_LSFG_PERF");
+    cfg.performance = perf && *perf == '1';
+    const char* pm = getenv("HP_LSFG_PRESENT");
+    cfg.present_mode = pm && *pm ? atoi(pm) : VK_PRESENT_MODE_FIFO_KHR;
+    cfg.dll = dll.c_str();
+    PFN_vkGetInstanceProcAddr layered = setup(next, &cfg, hp_lsfg_translate, hp_lsfg_log);
+    return layered ? layered : next;
+}
+#endif
+
 extern "C" PFN_vkGetInstanceProcAddr hp_vk_gipa(void) {
     static PFN_vkGetInstanceProcAddr gipa = nullptr;
     static std::once_flag once;
@@ -714,6 +750,9 @@ extern "C" PFN_vkGetInstanceProcAddr hp_vk_gipa(void) {
         }
 #endif
         if (!gipa) gipa = vkGetInstanceProcAddr;
+#ifdef HP_LSFG
+        gipa = hp_lsfg_wrap(gipa);
+#endif
     });
     return gipa;
 }

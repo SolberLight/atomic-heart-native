@@ -1,6 +1,7 @@
 package dev.ahport.atomicheart;
 
 import android.app.Activity;
+import android.util.DisplayMetrics;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -27,13 +28,13 @@ import java.util.Locale;
 
 /** Start screen: locates or imports Atomic Heart PC data and launches the game. */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, PICK_LSFG = 4;
     static final String PREFS = "ahport";
     /** Old on/off render setting (true = native size), still honoured until a size is picked. */
     static final String PREF_FULL_RES = "full_res";
     /** Render width; 0 = the display's native size. */
     static final String PREF_RENDER_W = "render_width";
-    static final int[] RENDER_WIDTHS = { 1280, 1600, 0 };
+    static final int[] RENDER_WIDTHS = { 960, 1152, 1280, 1440, 1600, 0 };
     /** Frame cap applied by the runtime at present time; 0 = leave it to the game's own setting. */
     static final String PREF_FPS_CAP = "fps_cap";
     static final int[] FPS_CAPS = { 0, 30, 40 };
@@ -61,9 +62,37 @@ public class Launcher extends Activity {
     static int fpsCap(android.content.Context c) {
         return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_FPS_CAP, 0);
     }
+
+    /** Upscaler when rendering below the display's size: 1 = FSR 1, 2 = Snapdragon GSR 1, 0 = Android's bilinear stretch. */
+    static final String PREF_UPSCALER = "upscaler";
+    static final int[] UPSCALERS = { 1, 2, 0 };
+
+    static int upscaler(android.content.Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_UPSCALER, 1);
+    }
+
+    /** Sharpening after upscaling: 0 = off .. 3 = high. */
+    static final String PREF_SHARPNESS = "sharpness";
+    static final int[] SHARPNESS_LEVELS = { 0, 1, 2, 3 };
+
+    static int sharpness(android.content.Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_SHARPNESS, 2);
+    }
+
+    /** Frame generation (lsfg-vk with the player's own Lossless.dll): 0 = off, 2 or 3 frames shown per rendered frame. */
+    static final String PREF_FRAMEGEN = "frame_gen";
+    static final int[] FRAMEGEN_LEVELS = { 0, 2, 3 };
+
+    static int frameGen(android.content.Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_FRAMEGEN, 0);
+    }
+
+    static File losslessDll(Activity a) { return new File(userDir(a), "Lossless.dll"); }
     private TextView status;
     private ProgressBar bar;
-    private Button play, importBtn, packBtn, clearJitBtn, steamBtn, cloudBtn, driverBtn;
+    private Button play, importBtn, packBtn, clearJitBtn, steamBtn, cloudBtn, driverBtn, fgBtn;
+    /** Frame generation level chosen while Lossless.dll was missing: applied once it is imported. */
+    private int pendingFrameGen;
     /** A cloud sync asked for before signing in: runs once the sign-in succeeds. */
     private boolean syncAfterSignIn;
     /** The game was started from here: when the launcher comes back and the game's process is gone, saves are synced. */
@@ -327,10 +356,13 @@ public class Launcher extends Activity {
         updateDriverButton();
         // Render size, frame cap and rumble are read by the game process, so they are written with commit().
         Button resBtn = button(0, false);
+        DisplayMetrics dmRes = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dmRes);
+        int nativeW = Math.max(dmRes.widthPixels, dmRes.heightPixels);
         Runnable showRes = () -> {
             int rw = renderWidth(this);
-            resBtn.setText(rw == 0 ? getString(R.string.btn_render_native)
-                    : getString(R.string.btn_render_size, rw, rw * 9 / 16));
+            resBtn.setText(rw == 0 || rw >= nativeW ? getString(R.string.btn_render_native)
+                    : getString(R.string.btn_render_size, rw, rw * 9 / 16, Math.round(rw * 100f / nativeW)));
         };
         resBtn.setOnClickListener(v -> {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_RENDER_W, nextOf(RENDER_WIDTHS, renderWidth(this))).commit();
@@ -338,6 +370,28 @@ public class Launcher extends Activity {
         });
         showRes.run();
         addTo(perf, resBtn);
+        Button upBtn = button(0, false);
+        Runnable showUp = () -> {
+            int u = upscaler(this);
+            upBtn.setText(u == 1 ? R.string.btn_upscaler_fsr1 : u == 2 ? R.string.btn_upscaler_sgsr : R.string.btn_upscaler_android);
+        };
+        upBtn.setOnClickListener(v -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_UPSCALER, nextOf(UPSCALERS, upscaler(this))).commit();
+            showUp.run();
+        });
+        showUp.run();
+        addTo(perf, upBtn);
+        Button sharpBtn = button(0, false);
+        Runnable showSharp = () -> {
+            int[] sharpNames = { R.string.sharpness_off, R.string.sharpness_low, R.string.sharpness_medium, R.string.sharpness_high };
+            sharpBtn.setText(getString(R.string.btn_sharpness, getString(sharpNames[sharpness(this)])));
+        };
+        sharpBtn.setOnClickListener(v -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_SHARPNESS, nextOf(SHARPNESS_LEVELS, sharpness(this))).commit();
+            showSharp.run();
+        });
+        showSharp.run();
+        addTo(perf, sharpBtn);
         Button capBtn = button(0, false);
         Runnable showCap = () -> {
             int cap = fpsCap(this);
@@ -352,6 +406,15 @@ public class Launcher extends Activity {
         });
         showCap.run();
         addTo(perf, capBtn);
+        fgBtn = button(0, false);
+        fgBtn.setOnClickListener(v -> {
+            int next = nextOf(FRAMEGEN_LEVELS, frameGen(this));
+            if (next > 0 && !losslessDll(this).isFile()) { pendingFrameGen = next; pickLosslessDll(); return; }
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_FRAMEGEN, next).commit();
+            updateFrameGenButton();
+        });
+        updateFrameGenButton();
+        addTo(perf, fgBtn);
         Button rumbleBtn = button(0, false);
         Runnable showRumble = () -> {
             int r = rumble(this);
@@ -719,6 +782,46 @@ public class Launcher extends Activity {
                 .show();
     }
 
+    private void updateFrameGenButton() {
+        if (fgBtn == null) return;
+        int fg = frameGen(this);
+        fgBtn.setText(fg == 0 ? getString(R.string.btn_framegen_off) : getString(R.string.btn_framegen, fg));
+    }
+
+    /** Lossless.dll comes from the player's own Lossless Scaling installation: copied into the app, never shipped. */
+    private void pickLosslessDll() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        status.setText(R.string.status_lsfg_pick);
+        startActivityForResult(i, PICK_LSFG);
+    }
+
+    private void importLosslessDll(Uri doc) {
+        File dst = losslessDll(this), tmp = new File(dst.getPath() + ".tmp");
+        new Thread(() -> {
+            boolean ok = false;
+            try (java.io.InputStream in = getContentResolver().openInputStream(doc);
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                if (in == null) throw new java.io.IOException("unreadable");
+                byte[] buf = new byte[1 << 16];
+                long total = 0;
+                for (int n; (n = in.read(buf)) > 0; total += n) {
+                    if (total == 0 && (n < 2 || buf[0] != 'M' || buf[1] != 'Z')) throw new java.io.IOException("not a DLL");
+                    out.write(buf, 0, n);
+                }
+                ok = total > (1 << 20) && tmp.renameTo(dst);
+            } catch (java.io.IOException ignored) { }
+            if (!ok) tmp.delete();
+            final boolean done = ok;
+            ui.post(() -> {
+                if (done) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_FRAMEGEN, pendingFrameGen).commit();
+                status.setText(done ? R.string.status_lsfg_imported : R.string.status_lsfg_invalid);
+                updateFrameGenButton();
+            });
+        }, "lsfg-import").start();
+    }
+
     private void updateDriverButton() {
         if (driverBtn != null) driverBtn.setText(getString(R.string.btn_gpu_driver, GpuDrivers.summary(this)));
     }
@@ -829,6 +932,11 @@ public class Launcher extends Activity {
         super.onActivityResult(req, res, data);
         if (req == PICK_DRIVER) {
             if (res == RESULT_OK && data != null && data.getData() != null) installDriverZip(data.getData());
+            return;
+        }
+        if (req == PICK_LSFG) {
+            if (res == RESULT_OK && data != null && data.getData() != null) importLosslessDll(data.getData());
+            else refresh();
             return;
         }
         if (req == PICK_PACK && res == RESULT_OK && data != null && data.getData() != null) {

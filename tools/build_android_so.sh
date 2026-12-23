@@ -24,6 +24,8 @@ mkdir -p "$J"
 S="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 "$S" --strip-unneeded -o "$J/libmain.so" "$BD/libmain.so"
 "$S" --strip-unneeded -o "$J/libSDL3.so" "$(find "$BD" -name libSDL3.so | head -1)"
+[ -f "$BD/lsfg/liblsfg.so" ] && "$S" --strip-unneeded -o "$J/liblsfg.so" "$BD/lsfg/liblsfg.so"   # frame generation (DXVK 2)
+[ -f "$BD/lsfg/liblsfg.so" ] || rm -f "$J/liblsfg.so"
 for h in hook_impl main_hook file_redirect_hook gsl_alloc_hook; do
   "$S" --strip-unneeded -o "$J/lib$h.so" "$(find "$BD" -name "lib$h.so" | head -1)"
 done

@@ -11,6 +11,9 @@ Every patch asserts its anchor text, so a different DXVK revision fails loudly.
 It also writes sources.cmake (the meson source lists) and the generated headers DXVK expects.
 """
 import argparse, hashlib, pathlib, re, shutil
+# prepare.py and the files it copies: the digest tools/build.sh and gfx/dxvk2/CMakeLists.txt check
+DIGEST_FILES = ("prepare.py", "hp_pipe.h", "hp_pipe.cpp", "hp_upscale.h", "hp_upscale.cpp",
+                "upscale/hp_fsr_easu.frag", "upscale/hp_fsr_rcas.frag")
 
 VERSION = "2.7.1"
 ap = argparse.ArgumentParser()
@@ -33,8 +36,41 @@ shutil.copytree(src / "include/vulkan/include", out / "include/vulkan/include")
 shutil.copytree(src / "include/spirv/include", out / "include/spirv/include")
 shutil.copy2(src / "LICENSE", out / "LICENSE")
 here = pathlib.Path(__file__).parent
-for f in ("hp_pipe.h", "hp_pipe.cpp"):
+for f in ("hp_pipe.h", "hp_pipe.cpp", "hp_upscale.h", "hp_upscale.cpp"):
     shutil.copy2(here / f, out / "src/dxvk" / f)
+
+# ---- upscalers of the present path (hp_upscale.cpp): FSR 1 (MIT) and Snapdragon GSR 1 (BSD-3-Clause), fetched
+# by tools/fetch_deps.sh into third_party/upscalers. The FSR passes are small wrappers around AMD's headers
+# (gfx/dxvk2/upscale); Snapdragon GSR 1 is one fragment shader, given DXVK's binding layout below.
+UP = here.parent.parent / "third_party/upscalers"
+SH = out / "src/dxvk/shaders"
+for f in ("hp_fsr_easu.frag", "hp_fsr_rcas.frag"):
+    shutil.copy2(here / "upscale" / f, SH / f)
+for f in ("ffx_a.h", "ffx_fsr1.h"):
+    shutil.copy2(UP / "fsr1" / f, SH / f)
+sgsr = (UP / "sgsr1/sgsr1_shader_mobile.frag").read_text()
+def sub(old, new, text, regex=False):
+    n = len(re.findall(old, text, re.S)) if regex else text.count(old)
+    if n < 1:
+        raise SystemExit(f"Snapdragon GSR patch mismatch: {old[:60]!r}")
+    return re.sub(old, new, text, flags=re.S) if regex else text.replace(old, new)
+sgsr = sub("#version 300 es", "#version 450\n#extension GL_EXT_nonuniform_qualifier : require", sgsr)
+sgsr = sub(r"#if defined\(UseUniformBlock\).*?#endif\n",
+    "layout(set = 0, binding = 0) uniform sampler s_samplers[];\n"
+    "layout(set = 1, binding = 0) uniform texture2D s_src;\n"
+    "layout(push_constant) uniform push_block {\n"
+    "  highp vec4 ViewportInfo[1];   // 1/size, size of the source\n"
+    "  uvec4 p_pad0, p_pad1, p_pad2;\n"
+    "  uint p_sampler;\n"
+    "  float p_sharpness;\n"
+    "};\n"
+    "#define ps0 sampler2D(s_src, s_samplers[p_sampler])\n", sgsr, regex=True)
+sgsr = sub("#define EdgeSharpness 2.0", "#define EdgeSharpness p_sharpness", sgsr)
+sgsr = sub("layout(location=0) in highp vec4 in_TEXCOORD0;",
+    "layout(location=0) in highp vec2 hp_coord;   // dxvk_present_vert\n#define in_TEXCOORD0 vec4(hp_coord, 0.0, 0.0)", sgsr)
+sgsr = sub("int mode = OperationMode;", "const int mode = OperationMode;", sgsr)
+sgsr = sub(r"highp vec2\(", "vec2(", sgsr, regex=True)
+(SH / "hp_sgsr1.frag").write_text(sgsr)
 
 
 def replace(path, old, new, count=1):
@@ -84,8 +120,9 @@ for path, var in (("src/util/meson.build", "util_src"), ("src/spirv/meson.build"
         s = norm(s)
         if s not in sources:
             sources.append(s)
-sources += ["src/wsi/wsi_platform.cpp", "src/dxvk/hp_pipe.cpp"]   # the HP driver: gfx/dxvk2/hp_wsi.cpp
+sources += ["src/wsi/wsi_platform.cpp", "src/dxvk/hp_pipe.cpp", "src/dxvk/hp_upscale.cpp"]   # the HP driver: gfx/dxvk2/hp_wsi.cpp
 shaders = [norm(s) for s in meson_list("src/dxvk/meson.build", "dxvk_shaders") + meson_list("src/d3d11/meson.build", "d3d11_shaders")]
+shaders += ["src/dxvk/shaders/hp_fsr_easu.frag", "src/dxvk/shaders/hp_fsr_rcas.frag", "src/dxvk/shaders/hp_sgsr1.frag"]
 for s in sources + shaders:
     if not (out / s).is_file():
         raise SystemExit("listed source missing: " + s)
@@ -204,6 +241,24 @@ for sh in ("dxvk_present_frag.frag", "dxvk_present_frag_blit.frag", "dxvk_presen
     replace("src/dxvk/shaders/" + sh, "  o_color = sc_rgb_to_output(o_color);\n",
             "  o_color = sc_rgb_to_output(o_color);\n  o_color.a = 1.0f;\n")
 
+# ---- present path: upscaling a smaller back buffer to the output size (hp_upscale.h) -------------
+BH = "src/dxvk/dxvk_swapchain_blitter.h"
+replace(BH, '#include "../dxvk/dxvk_context.h"\n', '#include "../dxvk/dxvk_context.h"\n#include "../dxvk/hp_upscale.h"\n')
+replace(BH, "  private:\n\n", "  private:\n\n    hp::Upscaler m_hpUpscaler;\n\n")
+BC = "src/dxvk/dxvk_swapchain_blitter.cpp"
+replace(BC, """    if (m_gammaBuffer)
+      uploadGammaImage(ctx);
+""", """    // hp: FSR 1 / Snapdragon GSR 1 upscale to the output size first (HP_UPSCALER, hp_upscale.cpp)
+    Rc<DxvkImageView> hpSrcView = srcView;
+    m_hpUpscaler.run(m_device, ctx, hpSrcView, srcRect, dstRect);
+
+    if (m_gammaBuffer)
+      uploadGammaImage(ctx);
+""")
+replace(BC, """    performDraw(ctx, dstView, dstRect,
+      srcView, srcRect, composite);""", """    performDraw(ctx, dstView, dstRect,
+      hpSrcView, srcRect, composite);""")
+
 # ---- pipeline compiles: hooks + persistent VkPipelineCache (hp_pipe.h) ---------------------------
 GP = "src/dxvk/dxvk_graphics.cpp"
 SH = "src/dxvk/dxvk_shader.cpp"
@@ -271,5 +326,5 @@ replace(PM, '    Logger::info(str::format("DXVK: Graphics pipeline libraries ",\
 
 (out / "PINNED_REVISION").write_text("v" + VERSION + "\n")
 # the same digest as tools/build.sh and gfx/dxvk2/CMakeLists.txt: prepare.py + the files it copies
-(out / "PREPARE_SHA256").write_text(hashlib.sha256(b"".join((here / f).read_bytes() for f in ("prepare.py", "hp_pipe.h", "hp_pipe.cpp"))).hexdigest() + "\n")
+(out / "PREPARE_SHA256").write_text(hashlib.sha256(b"".join((here / f).read_bytes() for f in DIGEST_FILES)).hexdigest() + "\n")
 print(f"Prepared DXVK {VERSION}: {len(sources)} sources, {len(shaders)} shaders -> {out}")
