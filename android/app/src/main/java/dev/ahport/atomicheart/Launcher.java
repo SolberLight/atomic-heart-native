@@ -98,6 +98,10 @@ public class Launcher extends Activity {
     /** The game was started from here: when the launcher comes back and the game's process is gone, saves are synced. */
     private boolean gameLaunched;
     private volatile boolean syncing;
+    /** The launcher came back while the game's process was still shutting down: sync once it has exited. */
+    private boolean waitingForGameExit;
+    /** While the launcher is in front: retries waiting uploads when the Thor gets a connection back. */
+    private android.net.ConnectivityManager.NetworkCallback netCallback;
     /** True once the executable in gameDir is a Steam build this port supports (see GameImporter.KNOWN_TEXT_SHA256). */
     private volatile boolean buildOk;
     private volatile AlertDialog qrDialog;
@@ -496,6 +500,23 @@ public class Launcher extends Activity {
             gameLaunched = false;
             explainDriverFailure();
             syncCloudSaves(false, null);   // the session ended: upload its saves, as Steam does on exit
+        } else if (gameLaunched && !waitingForGameExit) {
+            // The game's process is still shutting down (or the game was only put in the background): sync once
+            // it has exited. If it stays alive, CloudSyncJob (scheduled by GameActivity) uploads the saves.
+            waitingForGameExit = true;
+            new Thread(() -> {
+                for (int i = 0; i < 60 && gameRunning(); i++) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { break; }
+                }
+                ui.post(() -> {
+                    waitingForGameExit = false;
+                    if (gameLaunched && !gameRunning() && !isFinishing()) {
+                        gameLaunched = false;
+                        explainDriverFailure();
+                        syncCloudSaves(false, null);
+                    }
+                });
+            }, "game-exit-wait").start();
         } else if (!gameLaunched && cloudToken() != null && !syncing) {
             // Any other return to the launcher (a fresh start, or after the game crashed or was killed while
             // this activity was gone): upload what changed since the last sync, unless a session still runs.
@@ -504,6 +525,42 @@ public class Launcher extends Activity {
                 if (!gameRunning() && CloudSync.deviceChangedSinceSync(user)) ui.post(() -> syncCloudSaves(false, null));
             }, "cloud-check").start();
         }
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null && netCallback == null) {
+            netCallback = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network network) {
+                    if (cloudToken() == null || gameRunning() || !CloudSync.deviceChangedSinceSync(userDir(Launcher.this))) return;
+                    ui.post(() -> { if (!syncing && !gameLaunched) syncCloudSaves(false, null); });
+                }
+            };
+            try { cm.registerDefaultNetworkCallback(netCallback); } catch (RuntimeException e) { netCallback = null; }
+        }
+    }
+
+    @Override protected void onPause() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null && netCallback != null) {
+            try { cm.unregisterNetworkCallback(netCallback); } catch (RuntimeException ignored) { }
+        }
+        netCallback = null;
+        super.onPause();
+    }
+
+    /** Adds to the status line how many saves wait to be uploaded, or what the last background upload did. */
+    private void showCloudNote() {
+        File user = userDir(this);
+        new Thread(() -> {
+            int pending = CloudSync.pendingUploads(user);
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            String bg = prefs.getString(CloudSyncJob.PREF_RESULT, null);
+            long at = prefs.getLong(CloudSyncJob.PREF_RESULT_AT, 0);
+            ui.post(() -> {
+                if (syncing || status == null) return;
+                if (pending > 0) status.append("\n" + getString(R.string.status_cloud_pending, pending));
+                else if (bg != null && at > 0)
+                    status.append("\n" + bg + " (" + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(at)) + ")");
+            });
+        }, "cloud-note").start();
     }
 
     /**
@@ -597,7 +654,10 @@ public class Launcher extends Activity {
         // A cloud sync that is running keeps the status line for its progress and result.
         if (SteamOwnership.verified(this)) {
             steamBtn.setText(R.string.btn_steam_sign_in_again);
-            if (!syncing) status.setText(getString(R.string.status_ready_owned, SteamOwnership.account(this)));
+            if (!syncing) {
+                status.setText(getString(R.string.status_ready_owned, SteamOwnership.account(this)));
+                showCloudNote();
+            }
             play.setEnabled(true);
         } else {
             steamBtn.setText(R.string.btn_steam_sign_in);

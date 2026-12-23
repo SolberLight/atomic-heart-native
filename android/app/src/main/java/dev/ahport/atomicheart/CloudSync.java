@@ -105,6 +105,16 @@ final class CloudSync {
      */
     static Result sync(Context ctx, String account, String refreshToken, int appId, File userDir, Action resolve, Progress p)
             throws IOException {
+        return sync(ctx, account, refreshToken, appId, userDir, resolve, false, p);
+    }
+
+    /**
+     * uploadOnly: send this device's changes but download nothing and leave conflicts for the launcher. The
+     * background upload (CloudSyncJob) uses it, as the game's process may still be alive with its saves loaded.
+     * One sync at a time: the launcher and the background job share this lock.
+     */
+    static synchronized Result sync(Context ctx, String account, String refreshToken, int appId, File userDir, Action resolve,
+                                    boolean uploadOnly, Progress p) throws IOException {
         p.update(null, 0, 0);
         try (SteamCM cm = SteamCM.connect()) {
             long clientId = clientId(ctx);
@@ -122,7 +132,7 @@ final class CloudSync {
                     else if (resolve == Action.UPLOAD && e.localSha != null) e.action = Action.UPLOAD;
                     else { r.conflicts.add(e); continue; }
                 }
-                if (e.action == Action.DOWNLOAD) downloads.add(e);
+                if (e.action == Action.DOWNLOAD) { if (!uploadOnly) downloads.add(e); }
                 else if (e.action == Action.UPLOAD) uploads.add(e);
             }
             int total = downloads.size() + uploads.size(), done = 0;
@@ -183,8 +193,14 @@ final class CloudSync {
 
     /** True if a save differs from what the last sync left (cheap check for an automatic sync). */
     static boolean deviceChangedSinceSync(File userDir) {
+        return pendingUploads(userDir) > 0;
+    }
+
+    /** How many saves on this device differ from what the last sync left (waiting to be uploaded). */
+    static int pendingUploads(File userDir) {
         Map<String, String> state = loadState(userDir, 0);
-        if (state.isEmpty()) return false;
+        if (state.isEmpty()) return 0;
+        int n = 0;
         Set<String> prefixes = new HashSet<>();
         for (String name : state.keySet()) prefixes.add(name.substring(0, name.lastIndexOf('/') + 1));
         for (String prefix : prefixes) {
@@ -196,13 +212,13 @@ final class CloudSync {
                 String name = prefix + f.getName();
                 if (!f.isFile() || !f.getName().endsWith(DEFAULT_EXT) || DEVICE_ONLY.contains(f.getName())) continue;
                 try {
-                    if (!hex(sha1(readAll(f))).equals(state.get(name))) return true;
+                    if (!hex(sha1(readAll(f))).equals(state.get(name))) n++;
                 } catch (IOException e) {
-                    return true;
+                    n++;
                 }
             }
         }
-        return false;
+        return n;
     }
 
     // ------------------------------------------------------------------ planning

@@ -44,8 +44,12 @@ This is for players running their own copy on their own device.
 Saves sync two ways with Steam Cloud, as the Steam client does:
 
 - **Before Play**, newer cloud saves are downloaded.
-- **When the game exits**, new or changed saves are uploaded. The game runs in its own process (`:game`), so the
-  launcher sees the exit.
+- **When the game exits**, new or changed saves are uploaded. The game runs in its own process (`:game`); the
+  launcher waits for that process to end before it syncs.
+- **When you leave the game** without coming back to the launcher (Home, the recent-apps screen, a crash), a
+  background job uploads the session's saves as soon as the Thor is online (`CloudSyncJob`). It retries while there
+  is no connection, and only uploads: anything that changed in the cloud too is left for the launcher to ask about.
+  The launcher shows how many saves are still waiting to upload.
 - **"Sync saves with Steam Cloud"** runs the same sync by hand.
 
 Before anything is replaced, the replaced copy is kept in `files/user/save_backups/<time>/`. If a save changed

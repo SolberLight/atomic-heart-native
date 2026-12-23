@@ -103,10 +103,16 @@ public class GameActivity extends SDLActivity {
     @Override protected void onResume() {
         super.onResume();
         if (compiling != null) compiling.start();
+        // in front: the background upload waits (CloudSyncJob)
+        try { new java.io.File(Launcher.userDir(this), CloudSyncJob.GAME_ACTIVE).createNewFile(); } catch (java.io.IOException ignored) { }
     }
 
     @Override protected void onPause() {
         if (compiling != null) compiling.stop();
+        // The session pauses or ends: upload its saves once the Thor is online, whether or not the launcher
+        // comes back (10 s for the game to finish writing them).
+        new java.io.File(Launcher.userDir(this), CloudSyncJob.GAME_ACTIVE).delete();
+        CloudSyncJob.schedule(this, 10_000);
         super.onPause();
     }
 

@@ -121,4 +121,7 @@ Saves and caches: %3$s</string>
     <string name="btn_rumble_off">Controller rumble: off</string>
     <string name="btn_compile_hud_on">Compile indicator: on (bottom-left spinner; cream = game code, red = shaders)</string>
     <string name="btn_compile_hud_off">Compile indicator: off</string>
+    <string name="cloud_background_uploaded">Saves uploaded to Steam Cloud in the background: %1$d.</string>
+    <string name="cloud_background_conflicts">Background upload: %1$d saves uploaded, %2$d changed on both sides. Sync from the launcher to choose which copy to keep.</string>
+    <string name="status_cloud_pending">%1$d save(s) waiting to upload to Steam Cloud: they go up as soon as the Thor is online.</string>
 </resources>

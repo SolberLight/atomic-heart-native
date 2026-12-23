@@ -121,4 +121,7 @@ Spielstände und Caches: %3$s</string>
     <string name="btn_rumble_off">Controller-Vibration: aus</string>
     <string name="btn_compile_hud_on">Kompilier-Anzeige: an (Kreisel unten links; hell = Spielcode, rot = Shader)</string>
     <string name="btn_compile_hud_off">Kompilier-Anzeige: aus</string>
+    <string name="cloud_background_uploaded">Spielstände im Hintergrund in die Steam Cloud hochgeladen: %1$d.</string>
+    <string name="cloud_background_conflicts">Hintergrund-Upload: %1$d Spielstände hochgeladen, %2$d auf beiden Seiten geändert. Synchronisiere im Launcher, um zu wählen, welche Version bleibt.</string>
+    <string name="status_cloud_pending">%1$d Spielstand/Spielstände warten auf den Upload in die Steam Cloud: Sie werden hochgeladen, sobald der Thor online ist.</string>
 </resources>
